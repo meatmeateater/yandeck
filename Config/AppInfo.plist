@@ -28,12 +28,6 @@
 			</array>
 		</dict>
 	</array>
-	<key>NSCameraUsageDescription</key>
-	<string>YanDeck 需要使用相機來拍攝單字卡照片與掃描筆記文字。</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>YanDeck 需要使用麥克風來為單字卡錄製自訂發音或口頭筆記。</string>
-	<key>NSPhotoLibraryUsageDescription</key>
-	<string>YanDeck 需要存取相簿以選擇圖片放入單字卡或進行 OCR 文字辨識。</string>
 	<key>UTExportedTypeDeclarations</key>
 	<array>
 		<dict>

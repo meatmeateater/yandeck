@@ -33,12 +33,23 @@ struct StudySetEditorSheet: View {
         NavigationStack {
             Form {
                 Section("基本資訊") {
-                    TextField("學習集名稱（例如：多益高頻 500 詞）", text: $title)
-                    TextField("簡介或備註（選填）", text: $summary, axis: .vertical)
-                        .lineLimit(2...4)
+                    VStack(alignment: .leading, spacing: 6) {
+                        YanFormFieldLabel(title: "學習集名稱")
+                        TextField("例如：多益高頻 500 詞", text: $title)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    .padding(.vertical, 4)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        YanFormFieldLabel(title: "學習集簡介", isOptional: true)
+                        TextField("例如：每天複習 20 張圖文卡", text: $summary, axis: .vertical)
+                            .lineLimit(2...4)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    .padding(.vertical, 4)
                 }
 
-                Section("朗讀語系預設") {
+                Section("語音朗讀預設語言") {
                     Picker("正面語言", selection: $frontLang) {
                         ForEach(SupportedLanguage.all) { lang in
                             Text(lang.label).tag(lang.code)
@@ -51,7 +62,7 @@ struct StudySetEditorSheet: View {
                     }
                 }
 
-                Section("分類資料夾") {
+                Section("分類資料夾（選填）") {
                     Picker("資料夾", selection: $selectedFolderID) {
                         Text("未分類").tag(UUID?.none)
                         ForEach(folders) { folder in
@@ -62,7 +73,7 @@ struct StudySetEditorSheet: View {
                 }
 
                 if !tags.isEmpty {
-                    Section("標籤") {
+                    Section("標籤（選填）") {
                         ForEach(tags) { tag in
                             HStack {
                                 Circle()
@@ -75,8 +86,10 @@ struct StudySetEditorSheet: View {
                                         .foregroundStyle(Color.accentColor)
                                 }
                             }
+                            .frame(minHeight: 36)
                             .contentShape(Rectangle())
                             .onTapGesture {
+                                YanHaptics.selection()
                                 if selectedTagIDs.contains(tag.id) {
                                     selectedTagIDs.remove(tag.id)
                                 } else {
@@ -95,6 +108,7 @@ struct StudySetEditorSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("儲存") { saveStudySet() }
+                        .fontWeight(.semibold)
                         .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
@@ -107,6 +121,7 @@ struct StudySetEditorSheet: View {
         let matchedFolder = folders.first(where: { $0.id == selectedFolderID })
         let matchedTags = tags.filter { selectedTagIDs.contains($0.id) }
 
+        YanHaptics.success()
         if let existingSet {
             existingSet.title = trimmedTitle
             existingSet.summary = trimmedSummary

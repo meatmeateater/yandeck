@@ -26,9 +26,20 @@ struct CardEditorSheet: View {
     @State private var showCameraUnavailableAlert = false
     @State private var showOcclusionEditor = false
     @State private var showOCRScanner = false
+    @State private var showOptionalExtras: Bool
+    @State private var showDiscardConfirmation = false
     @State private var errorMessage: String?
 
     @State private var audioService = AudioRecorderService.shared
+
+    private let initialTerm: String
+    private let initialDefinition: String
+    private let initialNotes: String
+    private let initialStarred: Bool
+    private let initialFrontImage: String?
+    private let initialBackImage: String?
+    private let initialAudio: String?
+    private let initialOcclusions: [OcclusionRect]
 
     enum CardSide: Identifiable {
         case front, back
@@ -38,32 +49,69 @@ struct CardEditorSheet: View {
     init(studySet: StudySet, existingCard: Flashcard? = nil) {
         self.studySet = studySet
         self.existingCard = existingCard
-        _term = State(initialValue: existingCard?.term ?? "")
-        _definition = State(initialValue: existingCard?.definition ?? "")
-        _notes = State(initialValue: existingCard?.notes ?? "")
-        _isStarred = State(initialValue: existingCard?.isStarred ?? false)
-        _frontImageFile = State(initialValue: existingCard?.frontImageFile)
-        _backImageFile = State(initialValue: existingCard?.backImageFile)
-        _customAudioFile = State(initialValue: existingCard?.customAudioFile)
-        _occlusions = State(initialValue: existingCard?.occlusions ?? [])
+        let t = existingCard?.term ?? ""
+        let d = existingCard?.definition ?? ""
+        let n = existingCard?.notes ?? ""
+        let s = existingCard?.isStarred ?? false
+        let fImg = existingCard?.frontImageFile
+        let bImg = existingCard?.backImageFile
+        let aud = existingCard?.customAudioFile
+        let occ = existingCard?.occlusions ?? []
+
+        self.initialTerm = t
+        self.initialDefinition = d
+        self.initialNotes = n
+        self.initialStarred = s
+        self.initialFrontImage = fImg
+        self.initialBackImage = bImg
+        self.initialAudio = aud
+        self.initialOcclusions = occ
+
+        _term = State(initialValue: t)
+        _definition = State(initialValue: d)
+        _notes = State(initialValue: n)
+        _isStarred = State(initialValue: s)
+        _frontImageFile = State(initialValue: fImg)
+        _backImageFile = State(initialValue: bImg)
+        _customAudioFile = State(initialValue: aud)
+        _occlusions = State(initialValue: occ)
+        _showOptionalExtras = State(initialValue: !n.isEmpty || aud != nil)
+    }
+
+    private var hasUnsavedChanges: Bool {
+        term != initialTerm ||
+        definition != initialDefinition ||
+        notes != initialNotes ||
+        isStarred != initialStarred ||
+        frontImageFile != initialFrontImage ||
+        backImageFile != initialBackImage ||
+        customAudioFile != initialAudio ||
+        occlusions != initialOcclusions
     }
 
     var body: some View {
         NavigationStack {
             Form {
+                // Live simultaneous image + word preview
                 Section {
-                    Button {
-                        showOCRScanner = true
-                    } label: {
-                        Label("拍照 / 選圖掃描文字填入 (OCR)", systemImage: "text.viewfinder")
-                    }
+                    livePreviewCard
                 } header: {
-                    Text("快速擷取工具")
+                    Text("正面卡片即時預覽（照片與單字可同時顯示）")
                 }
 
+                // Front side
                 Section {
-                    TextField("正面詞彙 / 問題（可留空僅放圖片）", text: $term, axis: .vertical)
-                        .lineLimit(1...4)
+                    VStack(alignment: .leading, spacing: 8) {
+                        YanFormFieldLabel(
+                            title: "正面文字（英文單字 / 問題）",
+                            subtitle: "可留空僅顯示照片，或與下方正面照片同時顯示"
+                        )
+                        TextField("例如：Mitochondria", text: $term, axis: .vertical)
+                            .lineLimit(1...4)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    .padding(.vertical, 4)
+
                     imagePickerRow(side: .front, fileName: frontImageFile, photoSelection: $frontPhotoItem)
 
                     if let frontImageFile, MediaStore.shared.loadImage(fileName: frontImageFile) != nil {
@@ -77,96 +125,152 @@ struct CardEditorSheet: View {
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
+                            .frame(minHeight: 36)
                         }
                     }
                 } header: {
                     Text("正面 (Front)")
                 }
 
+                // Back side
                 Section {
-                    TextField("背面解釋 / 答案", text: $definition, axis: .vertical)
-                        .lineLimit(1...5)
+                    VStack(alignment: .leading, spacing: 8) {
+                        YanFormFieldLabel(
+                            title: "背面文字（中文解釋 / 答案）",
+                            subtitle: "可與背面照片同時顯示在卡片背面"
+                        )
+                        TextField("例如：粒線體（細胞的能量工廠）", text: $definition, axis: .vertical)
+                            .lineLimit(1...5)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    .padding(.vertical, 4)
+
                     imagePickerRow(side: .back, fileName: backImageFile, photoSelection: $backPhotoItem)
                 } header: {
                     Text("背面 (Back)")
                 }
 
-                Section("自訂語音筆記（.m4a 離線錄音）") {
-                    HStack(spacing: 12) {
-                        Button {
-                            audioService.toggleRecording { newFile in
-                                if let newFile {
-                                    if let old = customAudioFile, old != newFile {
-                                        pendingDeletedFiles.append(old)
-                                    }
-                                    customAudioFile = newFile
-                                }
-                            }
-                        } label: {
-                            Label(
-                                audioService.isRecording ? "停止錄音" : (customAudioFile == nil ? "開始錄音" : "重新錄音"),
-                                systemImage: audioService.isRecording ? "stop.circle.fill" : "mic.circle.fill"
-                            )
-                            .foregroundStyle(audioService.isRecording ? .red : Color.accentColor)
-                        }
-                        .buttonStyle(.bordered)
-
-                        if let audioFile = customAudioFile, !audioService.isRecording {
-                            Button {
-                                audioService.play(fileName: audioFile)
-                            } label: {
-                                Label(audioService.isPlaying ? "停止" : "試聽", systemImage: audioService.isPlaying ? "stop.fill" : "play.fill")
-                            }
-                            .buttonStyle(.bordered)
-
-                            Button(role: .destructive) {
-                                audioService.stopAll()
-                                pendingDeletedFiles.append(audioFile)
-                                customAudioFile = nil
-                            } label: {
-                                Image(systemName: "trash")
-                            }
-                            .buttonStyle(.bordered)
-                        }
+                // Quick capture & Star
+                Section {
+                    Button {
+                        showOCRScanner = true
+                    } label: {
+                        Label("拍照 / 選圖掃描文字填入 (OCR)", systemImage: "text.viewfinder")
+                            .frame(minHeight: 36)
                     }
 
-                    if let recorderErr = audioService.errorMessage {
-                        Text(recorderErr)
-                            .font(.caption)
-                            .foregroundStyle(.red)
+                    Toggle("標記為星號重點 ⭐", isOn: $isStarred)
+                } header: {
+                    Text("快速輸入與重點標記")
+                }
+
+                // Progressive disclosure for optional notes & voice memo
+                Section {
+                    DisclosureGroup("例句筆記、詞性提示與自訂錄音（選填）", isExpanded: $showOptionalExtras) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            YanFormFieldLabel(title: "例句或記憶口訣", isOptional: true)
+                            TextField("輸入例句、詞性或聯想記憶提示", text: $notes, axis: .vertical)
+                                .lineLimit(2...5)
+                                .textFieldStyle(.roundedBorder)
+
+                            Button {
+                                let suggestion = NLPCardGenerator().suggestExampleNote(term: term, definition: definition)
+                                if !suggestion.isEmpty {
+                                    notes = notes.isEmpty ? suggestion : "\(notes)\n\(suggestion)"
+                                }
+                            } label: {
+                                Label("自動分析詞性並產生記憶提示", systemImage: "wand.and.stars")
+                            }
+                            .disabled(term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                            Divider()
+
+                            YanFormFieldLabel(title: "自訂語音筆記（.m4a 離線錄音）", isOptional: true)
+                            HStack(spacing: 12) {
+                                Button {
+                                    audioService.toggleRecording { newFile in
+                                        if let newFile {
+                                            if let old = customAudioFile, old != newFile {
+                                                pendingDeletedFiles.append(old)
+                                            }
+                                            customAudioFile = newFile
+                                        }
+                                    }
+                                } label: {
+                                    Label(
+                                        audioService.isRecording ? "停止錄音" : (customAudioFile == nil ? "開始錄音" : "重新錄音"),
+                                        systemImage: audioService.isRecording ? "stop.circle.fill" : "mic.circle.fill"
+                                    )
+                                    .foregroundStyle(audioService.isRecording ? .red : Color.accentColor)
+                                    .frame(minHeight: 32)
+                                }
+                                .buttonStyle(.bordered)
+
+                                if let audioFile = customAudioFile, !audioService.isRecording {
+                                    Button {
+                                        audioService.play(fileName: audioFile)
+                                    } label: {
+                                        Label(audioService.isPlaying ? "停止" : "試聽", systemImage: audioService.isPlaying ? "stop.fill" : "play.fill")
+                                            .frame(minHeight: 32)
+                                    }
+                                    .buttonStyle(.bordered)
+
+                                    YanHitIconButton {
+                                        audioService.stopAll()
+                                        pendingDeletedFiles.append(audioFile)
+                                        customAudioFile = nil
+                                    } label: {
+                                        Image(systemName: "trash")
+                                            .foregroundStyle(.red)
+                                    }
+                                    .accessibilityLabel("刪除錄音")
+                                }
+                            }
+
+                            if let recorderErr = audioService.errorMessage {
+                                Text(recorderErr)
+                                    .font(.caption)
+                                    .foregroundStyle(.red)
+                            }
+                        }
+                        .padding(.vertical, 6)
                     }
                 }
 
-                Section("例句與補充筆記") {
-                    TextField("選填：例句、記憶口訣、詞性補充", text: $notes, axis: .vertical)
-                        .lineLimit(2...6)
-
-                    Button {
-                        let suggestion = NLPCardGenerator().suggestExampleNote(term: term, definition: definition)
-                        if !suggestion.isEmpty {
-                            notes = notes.isEmpty ? suggestion : "\(notes)\n\(suggestion)"
-                        }
-                    } label: {
-                        Label("自動分析詞性並產生記憶提示", systemImage: "wand.and.stars")
+                if !canSave {
+                    Section {
+                        Label("請在正面與背面各填入文字或選擇照片後即可儲存。", systemImage: "info.circle")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
-                    .disabled(term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-                    Toggle("標記為星號重點 ⭐", isOn: $isStarred)
                 }
             }
             .navigationTitle(existingCard == nil ? "新增單字卡" : "編輯單字卡")
             .navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(hasUnsavedChanges)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") {
-                        audioService.stopAll()
-                        dismiss()
+                        if hasUnsavedChanges {
+                            showDiscardConfirmation = true
+                        } else {
+                            audioService.stopAll()
+                            dismiss()
+                        }
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("儲存") { saveCard() }
+                        .fontWeight(.semibold)
                         .disabled(!canSave)
                 }
+            }
+            .confirmationDialog("要放棄尚未儲存的編輯嗎？", isPresented: $showDiscardConfirmation, titleVisibility: .visible) {
+                Button("放棄變更", role: .destructive) {
+                    audioService.stopAll()
+                    dismiss()
+                }
+                Button("繼續編輯", role: .cancel) {}
             }
             .onDisappear {
                 audioService.stopAll()
@@ -212,6 +316,25 @@ struct CardEditorSheet: View {
         }
     }
 
+    private var livePreviewCard: some View {
+        let trimmedTerm = term.trimmingCharacters(in: .whitespacesAndNewlines)
+        return VStack(spacing: 10) {
+            if let frontImageFile, let img = MediaStore.shared.loadImage(fileName: frontImageFile) {
+                Image(uiImage: img)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxHeight: 110)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+            }
+            Text(trimmedTerm.isEmpty ? (frontImageFile == nil ? "正面文字 / 照片預覽區" : "（純圖片正面）") : trimmedTerm)
+                .font(.system(.headline, design: .rounded, weight: .bold))
+                .foregroundStyle(trimmedTerm.isEmpty && frontImageFile == nil ? .tertiary : .primary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 10)
+    }
+
     private var canSave: Bool {
         let hasFront = !term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || frontImageFile != nil
         let hasBack = !definition.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || backImageFile != nil
@@ -229,33 +352,34 @@ struct CardEditorSheet: View {
                 ZStack(alignment: .topTrailing) {
                     if side == .front && !occlusions.isEmpty {
                         OccludedImageView(image: image, occlusions: occlusions, revealAll: false)
-                            .frame(height: 180)
+                            .frame(height: 170)
                             .frame(maxWidth: .infinity)
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                     } else {
                         Image(uiImage: image)
                             .resizable()
                             .scaledToFit()
-                            .frame(maxHeight: 180)
+                            .frame(maxHeight: 170)
                             .frame(maxWidth: .infinity)
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
 
-                    Button {
+                    YanHitIconButton {
                         removeImage(for: side)
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .font(.title3)
-                            .foregroundStyle(.white, .black.opacity(0.65))
+                            .foregroundStyle(.white, .black.opacity(0.68))
                     }
-                    .padding(6)
+                    .accessibilityLabel("移除照片")
                 }
             }
 
             HStack(spacing: 12) {
                 PhotosPicker(selection: photoSelection, matching: .images) {
-                    Label("從相簿選圖", systemImage: "photo.on.rectangle")
+                    Label(fileName == nil ? "從相簿選圖" : "更換相簿照片", systemImage: "photo.on.rectangle")
                         .font(.subheadline)
+                        .frame(minHeight: 34)
                 }
                 .buttonStyle(.bordered)
 
@@ -268,6 +392,7 @@ struct CardEditorSheet: View {
                 } label: {
                     Label("拍照", systemImage: "camera")
                         .font(.subheadline)
+                        .frame(minHeight: 34)
                 }
                 .buttonStyle(.bordered)
             }
@@ -328,6 +453,7 @@ struct CardEditorSheet: View {
 
     private func saveCard() {
         audioService.stopAll()
+        YanHaptics.success()
         let trimmedTerm = term.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedDefinition = definition.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)

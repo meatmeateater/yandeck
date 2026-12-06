@@ -30,14 +30,12 @@
 /* Begin PBXCopyFilesBuildPhase section */
 		000000000000000150000000 /* Embed Foundation Extensions */ = {
 			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
 			dstPath = "";
-			dstSubfolderSpec = 13;
+			dstSubfolder = PlugIns;
 			files = (
 				000000000000000151000000 /* YanDeckWidgetExtension.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
-			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
 
@@ -391,10 +389,14 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 398C8C2Q8L;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Config/AppInfo.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = YanDeck;
+				INFOPLIST_KEY_NSCameraUsageDescription = "YanDeck 需要使用相機來拍攝單字卡照片與掃描筆記文字。";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "YanDeck 需要使用麥克風來為單字卡錄製自訂發音或口頭筆記。";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "YanDeck 需要存取相簿以選擇圖片放入單字卡或進行 OCR 文字辨識。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -422,10 +424,14 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 398C8C2Q8L;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Config/AppInfo.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = YanDeck;
+				INFOPLIST_KEY_NSCameraUsageDescription = "YanDeck 需要使用相機來拍攝單字卡照片與掃描筆記文字。";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "YanDeck 需要使用麥克風來為單字卡錄製自訂發音或口頭筆記。";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "YanDeck 需要存取相簿以選擇圖片放入單字卡或進行 OCR 文字辨識。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -487,6 +493,7 @@
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 398C8C2Q8L;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Config/WidgetInfo.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = YanDeckWidget;
@@ -512,6 +519,7 @@
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 398C8C2Q8L;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Config/WidgetInfo.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = YanDeckWidget;

@@ -19,45 +19,57 @@ struct FolderTagManageSheet: View {
         NavigationStack {
             List {
                 Section("新增資料夾") {
-                    TextField("資料夾名稱（例如：多益、解剖學）", text: $newFolderName)
+                    VStack(alignment: .leading, spacing: 6) {
+                        YanFormFieldLabel(title: "資料夾名稱")
+                        TextField("例如：多益、解剖學", text: $newFolderName)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    .padding(.vertical, 4)
 
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 10) {
+                        HStack(spacing: 6) {
                             ForEach(YanPalette.swatches, id: \.hex) { swatch in
-                                Circle()
-                                    .fill(Color(hex: swatch.hex))
-                                    .frame(width: 26, height: 26)
-                                    .overlay {
-                                        if selectedFolderColor == swatch.hex {
-                                            Image(systemName: "checkmark")
-                                                .font(.caption.bold())
-                                                .foregroundStyle(.white)
+                                YanHitIconButton {
+                                    YanHaptics.selection()
+                                    selectedFolderColor = swatch.hex
+                                } label: {
+                                    Circle()
+                                        .fill(Color(hex: swatch.hex))
+                                        .frame(width: 28, height: 28)
+                                        .overlay {
+                                            if selectedFolderColor == swatch.hex {
+                                                Image(systemName: "checkmark")
+                                                    .font(.caption.bold())
+                                                    .foregroundStyle(.white)
+                                            }
                                         }
-                                    }
-                                    .onTapGesture { selectedFolderColor = swatch.hex }
+                                }
                             }
                         }
-                        .padding(.vertical, 4)
                     }
 
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 12) {
+                        HStack(spacing: 6) {
                             ForEach(YanPalette.folderIcons, id: \.self) { icon in
-                                Image(systemName: icon)
-                                    .font(.body)
-                                    .frame(width: 34, height: 34)
-                                    .background(selectedFolderIcon == icon ? Color(hex: selectedFolderColor).opacity(0.2) : Color.secondary.opacity(0.1))
-                                    .foregroundStyle(selectedFolderIcon == icon ? Color(hex: selectedFolderColor) : .primary)
-                                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                                    .onTapGesture { selectedFolderIcon = icon }
+                                YanHitIconButton {
+                                    YanHaptics.selection()
+                                    selectedFolderIcon = icon
+                                } label: {
+                                    Image(systemName: icon)
+                                        .font(.body)
+                                        .frame(width: 36, height: 36)
+                                        .background(selectedFolderIcon == icon ? Color(hex: selectedFolderColor).opacity(0.2) : Color.secondary.opacity(0.1))
+                                        .foregroundStyle(selectedFolderIcon == icon ? Color(hex: selectedFolderColor) : .primary)
+                                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                                }
                             }
                         }
-                        .padding(.vertical, 4)
                     }
 
                     Button("建立資料夾") {
                         addFolder()
                     }
+                    .buttonStyle(.borderedProminent)
                     .disabled(newFolderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
 
@@ -79,29 +91,39 @@ struct FolderTagManageSheet: View {
                 }
 
                 Section("新增標籤") {
-                    TextField("標籤名稱（例如：常錯、必考）", text: $newTagName)
+                    VStack(alignment: .leading, spacing: 6) {
+                        YanFormFieldLabel(title: "標籤名稱")
+                        TextField("例如：常錯、必考", text: $newTagName)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    .padding(.vertical, 4)
+
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 10) {
+                        HStack(spacing: 6) {
                             ForEach(YanPalette.swatches, id: \.hex) { swatch in
-                                Circle()
-                                    .fill(Color(hex: swatch.hex))
-                                    .frame(width: 24, height: 24)
-                                    .overlay {
-                                        if selectedTagColor == swatch.hex {
-                                            Image(systemName: "checkmark")
-                                                .font(.caption2.bold())
-                                                .foregroundStyle(.white)
+                                YanHitIconButton {
+                                    YanHaptics.selection()
+                                    selectedTagColor = swatch.hex
+                                } label: {
+                                    Circle()
+                                        .fill(Color(hex: swatch.hex))
+                                        .frame(width: 26, height: 26)
+                                        .overlay {
+                                            if selectedTagColor == swatch.hex {
+                                                Image(systemName: "checkmark")
+                                                    .font(.caption2.bold())
+                                                    .foregroundStyle(.white)
+                                            }
                                         }
-                                    }
-                                    .onTapGesture { selectedTagColor = swatch.hex }
+                                }
                             }
                         }
-                        .padding(.vertical, 4)
                     }
 
                     Button("建立標籤") {
                         addTag()
                     }
+                    .buttonStyle(.borderedProminent)
                     .disabled(newTagName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
 
@@ -136,6 +158,7 @@ struct FolderTagManageSheet: View {
     private func addFolder() {
         let name = newFolderName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
+        YanHaptics.success()
         modelContext.insert(Folder(name: name, colorHex: selectedFolderColor, iconName: selectedFolderIcon))
         try? modelContext.save()
         newFolderName = ""
@@ -151,6 +174,7 @@ struct FolderTagManageSheet: View {
     private func addTag() {
         let name = newTagName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
+        YanHaptics.success()
         modelContext.insert(Tag(name: name, colorHex: selectedTagColor))
         try? modelContext.save()
         newTagName = ""

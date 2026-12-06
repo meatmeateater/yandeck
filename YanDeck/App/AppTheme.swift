@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 extension Color {
     init(hex: String) {
@@ -68,5 +69,81 @@ struct SupportedLanguage: Identifiable, Hashable {
 
     static func label(for code: String) -> String {
         all.first(where: { $0.code == code })?.label ?? code
+    }
+}
+
+// MARK: - Apple HIG Tactile Haptics
+
+@MainActor
+enum YanHaptics {
+    static func flip() {
+        let generator = UIImpactFeedbackGenerator(style: .light)
+        generator.impactOccurred()
+    }
+
+    static func pageTurn() {
+        let generator = UIImpactFeedbackGenerator(style: .soft)
+        generator.impactOccurred()
+    }
+
+    static func selection() {
+        let generator = UISelectionFeedbackGenerator()
+        generator.selectionChanged()
+    }
+
+    static func success() {
+        let generator = UINotificationFeedbackGenerator()
+        generator.notificationOccurred(.success)
+    }
+
+    static func warning() {
+        let generator = UINotificationFeedbackGenerator()
+        generator.notificationOccurred(.warning)
+    }
+}
+
+// MARK: - Baymard Persistent Field Label & HIG 44x44 Touch Target
+
+struct YanFormFieldLabel: View {
+    let title: String
+    var isOptional: Bool = false
+    var subtitle: String? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                if isOptional {
+                    Text("選填")
+                        .font(.caption2.weight(.medium))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.secondary.opacity(0.14))
+                        .foregroundStyle(.secondary)
+                        .clipShape(Capsule())
+                }
+            }
+            if let subtitle {
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+struct YanHitIconButton<LabelContent: View>: View {
+    let action: () -> Void
+    @ViewBuilder let label: () -> LabelContent
+
+    var body: some View {
+        Button(action: action) {
+            label()
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }

@@ -24,6 +24,8 @@ struct StatsAndSettingsView: View {
 
     @State private var showPackageImporter = false
     @State private var showBatchImport = false
+    @State private var showBYOKConfig = false
+    @State private var byokSavedBanner = false
     @State private var importAlertMessage: String?
     @State private var cleanedBytesText: String?
 
@@ -199,18 +201,40 @@ struct StatsAndSettingsView: View {
 
     private var optionalAISection: some View {
         Section {
-            TextField("API Endpoint（選填，例如 Gemini/Ollama 相容端點）", text: $byokEndpoint)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-            SecureField("API Key（選填）", text: $byokKey)
-            TextField("模型名稱（預設 gpt-4o-mini）", text: $byokModel)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
+            DisclosureGroup("進階：設定外部 API 端點 (BYOK)", isExpanded: $showBYOKConfig) {
+                VStack(alignment: .leading, spacing: 10) {
+                    YanFormFieldLabel(title: "API Endpoint", isOptional: true, subtitle: "相容 OpenAI Chat Completions 格式或本機 Ollama")
+                    TextField("https://...", text: $byokEndpoint)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .textFieldStyle(.roundedBorder)
 
-            Button("儲存外部 API 設定") {
-                UserDefaults.standard.set(byokEndpoint.trimmingCharacters(in: .whitespacesAndNewlines), forKey: OptionalEndpointCardGenerator.endpointKey)
-                UserDefaults.standard.set(byokKey.trimmingCharacters(in: .whitespacesAndNewlines), forKey: OptionalEndpointCardGenerator.apiKeyStorageKey)
-                UserDefaults.standard.set(byokModel.trimmingCharacters(in: .whitespacesAndNewlines), forKey: OptionalEndpointCardGenerator.modelStorageKey)
+                    YanFormFieldLabel(title: "API Key", isOptional: true)
+                    SecureField("sk-...", text: $byokKey)
+                        .textFieldStyle(.roundedBorder)
+
+                    YanFormFieldLabel(title: "模型名稱", isOptional: true)
+                    TextField("gpt-4o-mini", text: $byokModel)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .textFieldStyle(.roundedBorder)
+
+                    Button("儲存外部 API 設定") {
+                        UserDefaults.standard.set(byokEndpoint.trimmingCharacters(in: .whitespacesAndNewlines), forKey: OptionalEndpointCardGenerator.endpointKey)
+                        UserDefaults.standard.set(byokKey.trimmingCharacters(in: .whitespacesAndNewlines), forKey: OptionalEndpointCardGenerator.apiKeyStorageKey)
+                        UserDefaults.standard.set(byokModel.trimmingCharacters(in: .whitespacesAndNewlines), forKey: OptionalEndpointCardGenerator.modelStorageKey)
+                        YanHaptics.success()
+                        byokSavedBanner = true
+                    }
+                    .buttonStyle(.borderedProminent)
+
+                    if byokSavedBanner {
+                        Label("已儲存外部 API 設定", systemImage: "checkmark.circle.fill")
+                            .font(.caption)
+                            .foregroundStyle(.green)
+                    }
+                }
+                .padding(.vertical, 6)
             }
         } header: {
             Text("選配外部 AI 設定 (BYOK)")

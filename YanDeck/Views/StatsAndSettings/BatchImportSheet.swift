@@ -43,8 +43,13 @@ struct BatchImportSheet: View {
         NavigationStack {
             Form {
                 if targetStudySet == nil {
-                    Section("新學習集名稱") {
-                        TextField("例如：多益必背片語", text: $newSetTitle)
+                    Section("學習集目標") {
+                        VStack(alignment: .leading, spacing: 6) {
+                            YanFormFieldLabel(title: "新學習集名稱")
+                            TextField("例如：多益必背片語", text: $newSetTitle)
+                                .textFieldStyle(.roundedBorder)
+                        }
+                        .padding(.vertical, 4)
                     }
                 }
 
@@ -56,25 +61,31 @@ struct BatchImportSheet: View {
                     }
                     if fieldDelimiterOption == .custom {
                         TextField("輸入自訂分隔符（例如：| 或 ->）", text: $customFieldDelimiter)
+                            .textFieldStyle(.roundedBorder)
                     }
                 }
 
                 Section {
-                    TextEditor(text: $rawText)
-                        .frame(minHeight: 150)
-                        .font(.callout.monospaced())
-                        .overlay(alignment: .topLeading) {
-                            if rawText.isEmpty {
-                                Text("貼上批次文字，每行一張卡：\napple\t蘋果\tAn apple a day\nbanana\t香蕉")
-                                    .font(.caption)
-                                    .foregroundStyle(.tertiary)
-                                    .padding(.top, 8)
-                                    .padding(.leading, 4)
-                                    .allowsHitTesting(false)
+                    VStack(alignment: .leading, spacing: 6) {
+                        YanFormFieldLabel(
+                            title: "貼上批次文字（支援 CSV / TSV）",
+                            subtitle: "每行格式：正面詞彙 [分隔符] 背面解釋 [分隔符] 選填筆記"
+                        )
+                        TextEditor(text: $rawText)
+                            .frame(minHeight: 150)
+                            .font(.callout.monospaced())
+                            .overlay(alignment: .topLeading) {
+                                if rawText.isEmpty {
+                                    Text("apple\t蘋果\tAn apple a day\nbanana\t香蕉")
+                                        .font(.caption)
+                                        .foregroundStyle(.tertiary)
+                                        .padding(.top, 8)
+                                        .padding(.leading, 4)
+                                        .allowsHitTesting(false)
+                                }
                             }
-                        }
-                } header: {
-                    Text("批次資料（支援 CSV / TSV / Quizlet 匯出貼上）")
+                    }
+                    .padding(.vertical, 4)
                 }
 
                 Section("即時預覽（\(parsedDrafts.count) 張）") {
@@ -115,6 +126,7 @@ struct BatchImportSheet: View {
                     Button("匯入 \(parsedDrafts.count) 張") {
                         commitImport()
                     }
+                    .fontWeight(.semibold)
                     .disabled(!canImport)
                 }
             }
@@ -130,6 +142,7 @@ struct BatchImportSheet: View {
     }
 
     private func commitImport() {
+        YanHaptics.success()
         let destinationSet: StudySet
         if let targetStudySet {
             destinationSet = targetStudySet

@@ -4,6 +4,7 @@ import UIKit
 
 enum StarterDeckSeeder {
     private static let seededKey = "yandeck.didSeedStarterDeck.v1"
+    private static let upgradedVisualsKey = "yandeck.didUpgradeStarterVisuals.v2"
 
     static func seedIfNeeded(context: ModelContext) {
         let alreadySeeded = UserDefaults.standard.bool(forKey: seededKey)
@@ -19,7 +20,7 @@ enum StarterDeckSeeder {
 
         let starterSet = StudySet(
             title: "生物細胞與高頻單字（示範組）",
-            summary: "內建照片遮罩卡與圖文範例，可直接體驗翻卡、選擇題、拼寫、配對、小考與語音朗讀。",
+            summary: "內建照片與英文單字同框示範卡，支援翻書式左右滑動、3D 翻面與遮罩偷看。",
             frontLang: "en-US",
             backLang: "zh-TW",
             folder: folder,
@@ -28,6 +29,10 @@ enum StarterDeckSeeder {
         context.insert(starterSet)
 
         let diagramFileName = try? MediaStore.shared.saveImage(renderSampleCellDiagram())
+        let mitoFileName = try? MediaStore.shared.saveImage(renderMitochondriaCardImage())
+        let photoFileName = try? MediaStore.shared.saveImage(renderPhotosynthesisCardImage())
+        let ephemeralFileName = try? MediaStore.shared.saveImage(renderEphemeralCardImage())
+
         let diagramOcclusions = [
             OcclusionRect(x: 0.36, y: 0.25, width: 0.28, height: 0.14, label: "細胞核"),
             OcclusionRect(x: 0.14, y: 0.58, width: 0.30, height: 0.12, label: "粒線體"),
@@ -35,6 +40,14 @@ enum StarterDeckSeeder {
         ]
 
         let sampleCards: [(String, String, String, String?, [OcclusionRect], Bool)] = [
+            (
+                "Mitochondria",
+                "粒線體（細胞的能量工廠，負責產生 ATP）",
+                "Mitochondria convert nutrients into cellular energy.",
+                mitoFileName,
+                [],
+                true
+            ),
             (
                 "Eukaryotic Cell Diagram",
                 "真核細胞構造圖：細胞核 (Nucleus)、粒線體 (Mitochondria)、高基氏體 (Golgi Apparatus)",
@@ -44,18 +57,18 @@ enum StarterDeckSeeder {
                 true
             ),
             (
-                "Mitochondria",
-                "粒線體（細胞的能量工廠，負責產生 ATP）",
-                "Mitochondria convert nutrients into cellular energy.",
-                nil,
-                [],
-                true
-            ),
-            (
                 "Photosynthesis",
                 "光合作用（植物將光能轉化為化學能的過程）",
                 "Chloroplasts carry out photosynthesis in plant cells.",
-                nil,
+                photoFileName,
+                [],
+                false
+            ),
+            (
+                "Ephemeral",
+                "短暫的、轉瞬即逝的",
+                "Cherry blossoms are famous for their ephemeral beauty.",
+                ephemeralFileName,
                 [],
                 false
             ),
@@ -71,14 +84,6 @@ enum StarterDeckSeeder {
                 "Resilient",
                 "有韌性的、能迅速復原的",
                 "A resilient memory system relies on spaced repetition.",
-                nil,
-                [],
-                false
-            ),
-            (
-                "Ephemeral",
-                "短暫的、轉瞬即逝的",
-                "Cherry blossoms are famous for their ephemeral beauty.",
                 nil,
                 [],
                 false
@@ -102,6 +107,42 @@ enum StarterDeckSeeder {
 
         try? context.save()
         UserDefaults.standard.set(true, forKey: seededKey)
+        UserDefaults.standard.set(true, forKey: upgradedVisualsKey)
+    }
+
+    static func upgradeStarterVisualsIfNeeded(context: ModelContext) {
+        guard !UserDefaults.standard.bool(forKey: upgradedVisualsKey) else { return }
+
+        let allCards = (try? context.fetch(FetchDescriptor<Flashcard>())) ?? []
+        var didModify = false
+
+        for card in allCards where card.frontImageFile == nil {
+            switch card.term.trimmingCharacters(in: .whitespacesAndNewlines) {
+            case "Mitochondria":
+                if let file = try? MediaStore.shared.saveImage(renderMitochondriaCardImage()) {
+                    card.frontImageFile = file
+                    card.sortOrder = min(card.sortOrder, 0)
+                    didModify = true
+                }
+            case "Photosynthesis":
+                if let file = try? MediaStore.shared.saveImage(renderPhotosynthesisCardImage()) {
+                    card.frontImageFile = file
+                    didModify = true
+                }
+            case "Ephemeral":
+                if let file = try? MediaStore.shared.saveImage(renderEphemeralCardImage()) {
+                    card.frontImageFile = file
+                    didModify = true
+                }
+            default:
+                break
+            }
+        }
+
+        if didModify {
+            try? context.save()
+        }
+        UserDefaults.standard.set(true, forKey: upgradedVisualsKey)
     }
 
     private static func renderSampleCellDiagram() -> UIImage {
@@ -112,7 +153,6 @@ enum StarterDeckSeeder {
             UIColor.systemGroupedBackground.setFill()
             cg.fill(CGRect(origin: .zero, size: size))
 
-            // Outer membrane
             UIColor.systemTeal.withAlphaComponent(0.18).setFill()
             UIColor.systemTeal.setStroke()
             let cellRect = CGRect(x: 60, y: 40, width: 680, height: 440)
@@ -121,7 +161,6 @@ enum StarterDeckSeeder {
             cellPath.lineWidth = 6
             cellPath.stroke()
 
-            // Nucleus
             UIColor.systemIndigo.withAlphaComponent(0.3).setFill()
             UIColor.systemIndigo.setStroke()
             let nucleus = UIBezierPath(ovalIn: CGRect(x: 290, y: 120, width: 220, height: 150))
@@ -129,7 +168,6 @@ enum StarterDeckSeeder {
             nucleus.lineWidth = 4
             nucleus.stroke()
 
-            // Mitochondria
             UIColor.systemOrange.withAlphaComponent(0.35).setFill()
             UIColor.systemOrange.setStroke()
             let mito = UIBezierPath(roundedRect: CGRect(x: 110, y: 295, width: 240, height: 75), cornerRadius: 36)
@@ -137,7 +175,6 @@ enum StarterDeckSeeder {
             mito.lineWidth = 4
             mito.stroke()
 
-            // Golgi
             UIColor.systemPurple.withAlphaComponent(0.35).setFill()
             UIColor.systemPurple.setStroke()
             let golgi = UIBezierPath(roundedRect: CGRect(x: 450, y: 305, width: 240, height: 75), cornerRadius: 30)
@@ -146,7 +183,7 @@ enum StarterDeckSeeder {
             golgi.stroke()
 
             let attrs: [NSAttributedString.Key: Any] = [
-                .font: UIFont.boldSystemFont(ofSize: 30),
+                .font: UIFont.boldSystemFont(ofSize: 28),
                 .foregroundColor: UIColor.label
             ]
             let drawCentered: (String, CGRect) -> Void = { text, rect in
@@ -159,6 +196,110 @@ enum StarterDeckSeeder {
             drawCentered("Nucleus 細胞核", CGRect(x: 290, y: 120, width: 220, height: 150))
             drawCentered("Mitochondria 粒線體", CGRect(x: 110, y: 295, width: 240, height: 75))
             drawCentered("Golgi 高基氏體", CGRect(x: 450, y: 305, width: 240, height: 75))
+        }
+    }
+
+    private static func renderMitochondriaCardImage() -> UIImage {
+        let size = CGSize(width: 720, height: 420)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        return renderer.image { ctx in
+            let cg = ctx.cgContext
+            UIColor.systemOrange.withAlphaComponent(0.12).setFill()
+            cg.fill(CGRect(origin: .zero, size: size))
+
+            let outer = UIBezierPath(roundedRect: CGRect(x: 110, y: 95, width: 500, height: 230), cornerRadius: 115)
+            UIColor.systemOrange.withAlphaComponent(0.28).setFill()
+            UIColor.systemOrange.setStroke()
+            outer.lineWidth = 8
+            outer.fill()
+            outer.stroke()
+
+            let cristae = UIBezierPath()
+            cristae.move(to: CGPoint(x: 170, y: 210))
+            cristae.addCurve(to: CGPoint(x: 260, y: 155), controlPoint1: CGPoint(x: 200, y: 140), controlPoint2: CGPoint(x: 235, y: 255))
+            cristae.addCurve(to: CGPoint(x: 360, y: 260), controlPoint1: CGPoint(x: 290, y: 110), controlPoint2: CGPoint(x: 325, y: 295))
+            cristae.addCurve(to: CGPoint(x: 460, y: 165), controlPoint1: CGPoint(x: 395, y: 140), controlPoint2: CGPoint(x: 430, y: 265))
+            cristae.addCurve(to: CGPoint(x: 550, y: 210), controlPoint1: CGPoint(x: 490, y: 120), controlPoint2: CGPoint(x: 525, y: 250))
+            UIColor.systemRed.setStroke()
+            cristae.lineWidth = 7
+            cristae.stroke()
+
+            let badge = NSString(string: "ATP Powerhouse")
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: 28, weight: .bold),
+                .foregroundColor: UIColor.systemOrange
+            ]
+            let s = badge.size(withAttributes: attrs)
+            badge.draw(at: CGPoint(x: (size.width - s.width) / 2, y: 348), withAttributes: attrs)
+        }
+    }
+
+    private static func renderPhotosynthesisCardImage() -> UIImage {
+        let size = CGSize(width: 720, height: 420)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        return renderer.image { ctx in
+            let cg = ctx.cgContext
+            UIColor.systemGreen.withAlphaComponent(0.10).setFill()
+            cg.fill(CGRect(origin: .zero, size: size))
+
+            // Sun
+            let sun = UIBezierPath(ovalIn: CGRect(x: 90, y: 65, width: 110, height: 110))
+            UIColor.systemYellow.withAlphaComponent(0.85).setFill()
+            sun.fill()
+
+            // Leaf
+            let leaf = UIBezierPath()
+            leaf.move(to: CGPoint(x: 250, y: 310))
+            leaf.addQuadCurve(to: CGPoint(x: 580, y: 130), controlPoint: CGPoint(x: 320, y: 80))
+            leaf.addQuadCurve(to: CGPoint(x: 250, y: 310), controlPoint: CGPoint(x: 520, y: 330))
+            UIColor.systemGreen.withAlphaComponent(0.75).setFill()
+            leaf.fill()
+
+            let vein = UIBezierPath()
+            vein.move(to: CGPoint(x: 250, y: 310))
+            vein.addLine(to: CGPoint(x: 540, y: 155))
+            UIColor.white.withAlphaComponent(0.8).setStroke()
+            vein.lineWidth = 5
+            vein.stroke()
+
+            let label = NSString(string: "Light + CO₂ → Glucose + O₂")
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: 26, weight: .semibold),
+                .foregroundColor: UIColor.systemGreen
+            ]
+            let s = label.size(withAttributes: attrs)
+            label.draw(at: CGPoint(x: (size.width - s.width) / 2, y: 350), withAttributes: attrs)
+        }
+    }
+
+    private static func renderEphemeralCardImage() -> UIImage {
+        let size = CGSize(width: 720, height: 420)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        return renderer.image { ctx in
+            let cg = ctx.cgContext
+            UIColor.systemPink.withAlphaComponent(0.10).setFill()
+            cg.fill(CGRect(origin: .zero, size: size))
+
+            let centers: [CGPoint] = [
+                CGPoint(x: 240, y: 160),
+                CGPoint(x: 380, y: 120),
+                CGPoint(x: 480, y: 210),
+                CGPoint(x: 320, y: 260),
+                CGPoint(x: 210, y: 280)
+            ]
+            UIColor.systemPink.withAlphaComponent(0.55).setFill()
+            for pt in centers {
+                let petal = UIBezierPath(ovalIn: CGRect(x: pt.x - 36, y: pt.y - 20, width: 72, height: 40))
+                petal.fill()
+            }
+
+            let caption = NSString(string: "Sakura · Brief Moment")
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: 26, weight: .semibold),
+                .foregroundColor: UIColor.systemPink
+            ]
+            let s = caption.size(withAttributes: attrs)
+            caption.draw(at: CGPoint(x: (size.width - s.width) / 2, y: 345), withAttributes: attrs)
         }
     }
 }

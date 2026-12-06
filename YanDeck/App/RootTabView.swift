@@ -12,7 +12,7 @@ struct RootTabView: View {
 
     var body: some View {
         TabView(selection: $selectedTab) {
-            LibraryHomeView()
+            LibraryHomeView(selectedTab: $selectedTab)
                 .tabItem {
                     Label("學習集", systemImage: "rectangle.stack.fill")
                 }

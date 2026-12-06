@@ -8,6 +8,7 @@ struct StudySetDetailView: View {
     @Bindable var studySet: StudySet
 
     @State private var starredOnly = false
+    @State private var isReordering = false
     @State private var showSetEditor = false
     @State private var showNewCardSheet = false
     @State private var showSmartGenerator = false
@@ -29,37 +30,22 @@ struct StudySetDetailView: View {
         QuizEngine.filterWritableCards(activeCards.map(CardSnapshot.init)).count
     }
 
+    private let bentoColumns = [
+        GridItem(.flexible(), spacing: 10),
+        GridItem(.flexible(), spacing: 10)
+    ]
+
     var body: some View {
         List {
             headerSection
-            modesSection
+            modesBentoSection
             cardsSection
         }
+        .environment(\.editMode, .constant(isReordering ? .active : .inactive))
         .navigationTitle(studySet.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                EditButton()
-                Menu {
-                    Button {
-                        showSetEditor = true
-                    } label: {
-                        Label("編輯學習集設定", systemImage: "slider.horizontal.3")
-                    }
-                    Button {
-                        preparePackageExport()
-                    } label: {
-                        Label("匯出 .yandeck 完整檔（含照片/錄音）", systemImage: "square.and.arrow.up")
-                    }
-                    Button {
-                        csvExportDoc = CSVTextDocument(text: DeckPackageCodec.exportCSV(studySet: studySet))
-                        showCSVExporter = true
-                    } label: {
-                        Label("匯出 CSV 純文字", systemImage: "tablecells")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
                 Menu {
                     Button {
                         showNewCardSheet = true
@@ -83,6 +69,37 @@ struct StudySetDetailView: View {
                     }
                 } label: {
                     Image(systemName: "plus")
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+
+                Menu {
+                    Button {
+                        showSetEditor = true
+                    } label: {
+                        Label("編輯學習集設定", systemImage: "slider.horizontal.3")
+                    }
+                    if !starredOnly && studySet.cards.count > 1 {
+                        Button {
+                            withAnimation { isReordering.toggle() }
+                        } label: {
+                            Label(isReordering ? "完成卡片排序" : "調整卡片順序", systemImage: "arrow.up.arrow.down")
+                        }
+                    }
+                    Divider()
+                    Button {
+                        preparePackageExport()
+                    } label: {
+                        Label("匯出 .yandeck 完整檔（含照片/錄音）", systemImage: "square.and.arrow.up")
+                    }
+                    Button {
+                        csvExportDoc = CSVTextDocument(text: DeckPackageCodec.exportCSV(studySet: studySet))
+                        showCSVExporter = true
+                    } label: {
+                        Label("匯出 CSV 純文字", systemImage: "tablecells")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .frame(minWidth: 44, minHeight: 44)
                 }
             }
         }
@@ -168,24 +185,33 @@ struct StudySetDetailView: View {
     }
 
     private var headerSection: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 10) {
+        let progress = studySet.cards.isEmpty ? 0.0 : Double(studySet.masteredCount) / Double(studySet.cards.count)
+
+        return Section {
+            VStack(alignment: .leading, spacing: 12) {
                 if !studySet.summary.isEmpty {
                     Text(studySet.summary)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
 
-                HStack(spacing: 12) {
-                    Label("\(studySet.cards.count) 張卡片", systemImage: "rectangle.stack")
-                    Label("已熟記 \(studySet.masteredCount)", systemImage: "checkmark.seal.fill")
-                        .foregroundStyle(.green)
-                    if let folder = studySet.folder {
-                        Label(folder.name, systemImage: folder.iconName)
-                            .foregroundStyle(Color(hex: folder.colorHex))
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 12) {
+                        Label("\(studySet.cards.count) 張卡片", systemImage: "rectangle.stack")
+                        Label("已熟記 \(studySet.masteredCount)", systemImage: "checkmark.seal.fill")
+                            .foregroundStyle(.green)
+                        if let folder = studySet.folder {
+                            Label(folder.name, systemImage: folder.iconName)
+                                .foregroundStyle(Color(hex: folder.colorHex))
+                        }
+                    }
+                    .font(.caption.weight(.medium))
+
+                    if !studySet.cards.isEmpty {
+                        ProgressView(value: progress)
+                            .tint(.green)
                     }
                 }
-                .font(.caption.weight(.medium))
 
                 if !studySet.tags.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -205,78 +231,95 @@ struct StudySetDetailView: View {
 
                 Toggle("只練習星號重點卡片（\(studySet.starredCards.count) 張）", isOn: $starredOnly)
                     .font(.subheadline)
+
+                Button {
+                    YanHaptics.selection()
+                    activeStudyMode = .flashcards
+                } label: {
+                    Label("開始經典翻卡（圖文同框 · 翻書滑動）", systemImage: "book.pages.fill")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .frame(minHeight: 46)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(activeCards.isEmpty)
             }
             .padding(.vertical, 4)
         }
     }
 
-    private var modesSection: some View {
-        Section("學習與測驗模式") {
-            modeLauncherRow(
-                title: "經典翻卡複習",
-                subtitle: "3D 翻面 · 左右滑動分類 · 照片雙面支援",
-                icon: "rectangle.portrait.on.rectangle.portrait.angled.fill",
-                color: Color.accentColor,
-                disabled: activeCards.isEmpty
-            ) {
-                activeStudyMode = .flashcards
-            }
+    private var modesBentoSection: some View {
+        Section("更多記憶與測驗模式") {
+            LazyVGrid(columns: bentoColumns, spacing: 10) {
+                bentoModeCard(
+                    title: "間隔記憶",
+                    subtitle: "到期 \(studySet.dueCards().count) 張",
+                    icon: "brain.head.profile",
+                    color: .purple,
+                    disabled: studySet.cards.isEmpty
+                ) {
+                    activeStudyMode = .srs
+                }
 
-            modeLauncherRow(
-                title: "間隔記憶排程 (SRS)",
-                subtitle: "到期 \(studySet.dueCards().count) 張 · 依遺忘曲線自動排程",
-                icon: "brain.head.profile",
-                color: .purple,
-                disabled: studySet.cards.isEmpty
-            ) {
-                activeStudyMode = .srs
-            }
+                bentoModeCard(
+                    title: "選擇題",
+                    subtitle: activeCards.count < 2 ? "需 ≥ 2 張卡" : "圖文四選一",
+                    icon: "checklist",
+                    color: .blue,
+                    disabled: activeCards.count < 2
+                ) {
+                    activeStudyMode = .learn
+                }
 
-            modeLauncherRow(
-                title: "選擇題模式 (Learn)",
-                subtitle: activeCards.count < 2 ? "至少需要 2 張卡片" : "圖文四選一 · 錯題即時重練",
-                icon: "checklist",
-                color: .blue,
-                disabled: activeCards.count < 2
-            ) {
-                activeStudyMode = .learn
-            }
+                bentoModeCard(
+                    title: "拼寫輸入",
+                    subtitle: writableCardsCount == 0 ? "需含文字卡" : "打字拼寫練習",
+                    icon: "keyboard",
+                    color: .teal,
+                    disabled: writableCardsCount == 0
+                ) {
+                    activeStudyMode = .write
+                }
 
-            modeLauncherRow(
-                title: "拼寫輸入 (Write)",
-                subtitle: writableCardsCount == 0 ? "需要含正面文字的卡片" : "打字拼寫檢查 · 支援寬鬆大小寫比對",
-                icon: "keyboard",
-                color: .teal,
-                disabled: writableCardsCount == 0
-            ) {
-                activeStudyMode = .write
-            }
+                bentoModeCard(
+                    title: "配對消除",
+                    subtitle: activeCards.count < 2
+                        ? "需 ≥ 2 張卡"
+                        : (studySet.bestMatchTime.map { String(format: "最佳 %.1f 秒", $0) } ?? "限時圖文配對"),
+                    icon: "square.grid.2x2.fill",
+                    color: .orange,
+                    disabled: activeCards.count < 2
+                ) {
+                    activeStudyMode = .match
+                }
 
-            modeLauncherRow(
-                title: "配對消除遊戲 (Match)",
-                subtitle: activeCards.count < 2
-                    ? "至少需要 2 張卡片"
-                    : (studySet.bestMatchTime.map { String(format: "計時挑戰 · 最佳 %.1f 秒", $0) } ?? "限時點擊圖文配對消除"),
-                icon: "square.grid.2x2.fill",
-                color: .orange,
-                disabled: activeCards.count < 2
-            ) {
-                activeStudyMode = .match
-            }
+                bentoModeCard(
+                    title: "綜合小考",
+                    subtitle: "混合測驗批改",
+                    icon: "doc.text.magnifyingglass",
+                    color: .green,
+                    disabled: activeCards.isEmpty
+                ) {
+                    activeStudyMode = .test
+                }
 
-            modeLauncherRow(
-                title: "綜合小考 (Test)",
-                subtitle: "是非 + 選擇 + 填充混合考卷與錯題標星",
-                icon: "doc.text.magnifyingglass",
-                color: .green,
-                disabled: activeCards.isEmpty
-            ) {
-                activeStudyMode = .test
+                bentoModeCard(
+                    title: "經典翻卡",
+                    subtitle: "翻書式左右切換",
+                    icon: "rectangle.portrait.on.rectangle.portrait.angled.fill",
+                    color: Color.accentColor,
+                    disabled: activeCards.isEmpty
+                ) {
+                    activeStudyMode = .flashcards
+                }
             }
+            .padding(.vertical, 4)
+            .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
+            .listRowBackground(Color.clear)
         }
     }
 
-    private func modeLauncherRow(
+    private func bentoModeCard(
         title: String,
         subtitle: String,
         icon: String,
@@ -284,29 +327,45 @@ struct StudySetDetailView: View {
         disabled: Bool,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 14) {
-                Image(systemName: icon)
-                    .font(.title3)
-                    .foregroundStyle(.white)
-                    .frame(width: 40, height: 40)
-                    .background(disabled ? Color.gray.opacity(0.4) : color)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.headline)
-                        .foregroundStyle(disabled ? .secondary : .primary)
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+        Button {
+            YanHaptics.selection()
+            action()
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Image(systemName: icon)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 34, height: 34)
+                        .background(disabled ? Color.gray.opacity(0.4) : color)
+                        .clipShape(RoundedRectangle(cornerRadius: 9))
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
                 }
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .foregroundStyle(.tertiary)
+
+                Text(title)
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(disabled ? .secondary : .primary)
+
+                Text(subtitle)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
+            .padding(12)
+            .frame(maxWidth: .infinity, minHeight: 96, alignment: .leading)
+            .background(Color(.secondarySystemGroupedBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16)
+                    .stroke(Color.primary.opacity(0.05), lineWidth: 1)
+            )
         }
+        .buttonStyle(.plain)
         .disabled(disabled)
+        .opacity(disabled ? 0.6 : 1)
     }
 
     private var cardsSection: some View {
@@ -334,10 +393,17 @@ struct StudySetDetailView: View {
             HStack {
                 Text("卡片清單（\(activeCards.count)）")
                 Spacer()
-                Button("+ 新增") {
-                    showNewCardSheet = true
+                if isReordering {
+                    Button("完成排序") {
+                        withAnimation { isReordering = false }
+                    }
+                    .font(.caption.weight(.semibold))
+                } else {
+                    Button("+ 新增") {
+                        showNewCardSheet = true
+                    }
+                    .font(.caption.weight(.semibold))
                 }
-                .font(.caption.weight(.semibold))
             }
         }
     }
@@ -349,7 +415,7 @@ struct StudySetDetailView: View {
                 Image(uiImage: thumb)
                     .resizable()
                     .scaledToFill()
-                    .frame(width: 52, height: 52)
+                    .frame(width: 54, height: 54)
                     .clipShape(RoundedRectangle(cornerRadius: 10))
             }
 
@@ -372,7 +438,7 @@ struct StudySetDetailView: View {
                         .clipShape(Capsule())
 
                     if card.hasAnyImage {
-                        Image(systemName: "photo")
+                        Label("照片", systemImage: "photo")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -381,14 +447,27 @@ struct StudySetDetailView: View {
 
             Spacer()
 
-            Button {
+            if !card.term.isEmpty {
+                YanHitIconButton {
+                    YanHaptics.selection()
+                    SpeechService.shared.speak(card.term, languageCode: studySet.frontLang)
+                } label: {
+                    Image(systemName: "speaker.wave.2")
+                        .font(.subheadline)
+                        .foregroundStyle(Color.accentColor)
+                }
+                .accessibilityLabel("朗讀單字")
+            }
+
+            YanHitIconButton {
+                YanHaptics.selection()
                 card.isStarred.toggle()
                 try? modelContext.save()
             } label: {
                 Image(systemName: card.isStarred ? "star.fill" : "star")
                     .foregroundStyle(card.isStarred ? .yellow : .secondary)
             }
-            .buttonStyle(.plain)
+            .accessibilityLabel(card.isStarred ? "取消星號" : "加入星號")
         }
         .contentShape(Rectangle())
         .onTapGesture {

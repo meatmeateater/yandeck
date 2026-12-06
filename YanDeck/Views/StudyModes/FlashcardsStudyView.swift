@@ -12,15 +12,18 @@ struct FlashcardsStudyView: View {
     @State private var currentIndex = 0
     @State private var isFlipped = false
     @State private var dragOffset: CGSize = .zero
-    @State private var history: [(index: Int, previousMastery: MasteryLevel, knew: Bool)] = []
-    @State private var knownCount = 0
-    @State private var learningCount = 0
+    @State private var isAnimatingTurn = false
     @State private var isFinished = false
     @State private var isShuffled = false
+    @State private var autoSpeakOnFlip = false
     @State private var sessionStart = Date()
 
     @State private var speechService = SpeechService.shared
     @State private var audioService = AudioRecorderService.shared
+
+    private var masteredInDeckCount: Int {
+        deck.filter { $0.mastery == .mastered }.count
+    }
 
     var body: some View {
         NavigationStack {
@@ -36,10 +39,12 @@ struct FlashcardsStudyView: View {
                 } else {
                     progressHeader
                     cardDeckArea
-                    controlBar
+                    bottomPageBar
                 }
             }
-            .padding()
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+            .background(Color(.systemGroupedBackground))
             .navigationTitle(studySet.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -50,12 +55,25 @@ struct FlashcardsStudyView: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        toggleShuffle()
-                    } label: {
-                        Image(systemName: isShuffled ? "shuffle.circle.fill" : "shuffle")
+                    HStack(spacing: 4) {
+                        YanHitIconButton {
+                            toggleShuffle()
+                        } label: {
+                            Image(systemName: isShuffled ? "shuffle.circle.fill" : "shuffle")
+                                .foregroundStyle(isShuffled ? Color.accentColor : .primary)
+                        }
+                        .accessibilityLabel("隨機洗牌")
+
+                        Menu {
+                            Toggle("翻面時自動朗讀", isOn: $autoSpeakOnFlip)
+                            Button("從第一張重新開始") {
+                                restartRound(onlyUnlearned: false)
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                                .frame(minWidth: 44, minHeight: 44)
+                        }
                     }
-                    .accessibilityLabel("隨機洗牌")
                 }
             }
             .onAppear {
@@ -70,34 +88,44 @@ struct FlashcardsStudyView: View {
     private var progressHeader: some View {
         VStack(spacing: 8) {
             HStack {
-                Text("第 \(currentIndex + 1) / \(deck.count) 張")
-                    .font(.subheadline.weight(.semibold))
+                Text("第 \(currentIndex + 1) / \(deck.count) 頁")
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(.primary)
+
                 Spacer()
-                HStack(spacing: 12) {
-                    Label("\(learningCount)", systemImage: "arrow.counterclockwise")
-                        .foregroundStyle(.orange)
-                    Label("\(knownCount)", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                }
-                .font(.subheadline.weight(.medium))
+
+                Text("已熟記 \(masteredInDeckCount) / \(deck.count)")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
             }
-            ProgressView(value: Double(currentIndex), total: Double(max(deck.count, 1)))
+
+            ProgressView(value: Double(currentIndex + 1), total: Double(max(deck.count, 1)))
                 .tint(Color.accentColor)
         }
     }
 
     private var cardDeckArea: some View {
         let card = deck[currentIndex]
-        let swipeRatio = min(abs(dragOffset.width) / 140.0, 1.0)
-        let isSwipingRight = dragOffset.width > 20
-        let isSwipingLeft = dragOffset.width < -20
-
         let backImage = card.backImageFile ?? (card.occlusions.isEmpty ? nil : card.frontImageFile)
+        let turnAngle = Double(max(min(dragOffset.width / 11.0, 26), -26))
+        let pageFade = max(0.78, 1.0 - abs(Double(dragOffset.width)) / 900.0)
 
         return ZStack {
+            // Subtle physical page stack depth underneath
+            if currentIndex + 1 < deck.count {
+                RoundedRectangle(cornerRadius: 24)
+                    .fill(Color(.secondarySystemGroupedBackground).opacity(0.65))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 24)
+                            .stroke(Color.primary.opacity(0.05), lineWidth: 1)
+                    )
+                    .scaleEffect(0.96)
+                    .offset(y: 10)
+            }
+
             ZStack {
                 cardFace(
-                    title: "正面",
+                    badge: "正面",
                     text: card.term,
                     imageFile: card.frontImageFile,
                     occlusions: card.occlusions,
@@ -111,7 +139,7 @@ struct FlashcardsStudyView: View {
                 .opacity(isFlipped ? 0 : 1)
 
                 cardFace(
-                    title: "背面",
+                    badge: "背面",
                     text: card.definition,
                     imageFile: backImage,
                     occlusions: card.backImageFile == nil ? card.occlusions : [],
@@ -130,50 +158,51 @@ struct FlashcardsStudyView: View {
                 axis: (x: 0, y: 1, z: 0),
                 perspective: 0.65
             )
-            .overlay(alignment: .topLeading) {
-                if isSwipingRight {
-                    swipeBadge(title: "已熟記", color: .green, systemImage: "checkmark")
-                        .opacity(swipeRatio)
-                        .padding(20)
-                }
-            }
-            .overlay(alignment: .topTrailing) {
-                if isSwipingLeft {
-                    swipeBadge(title: "再複習", color: .orange, systemImage: "arrow.counterclockwise")
-                        .opacity(swipeRatio)
-                        .padding(20)
-                }
-            }
-            .offset(x: dragOffset.width, y: dragOffset.height * 0.25)
-            .rotationEffect(.degrees(Double(dragOffset.width / 24)))
+            // Book-turning glide & subtle hinge angle
+            .offset(x: dragOffset.width)
+            .rotation3DEffect(
+                .degrees(turnAngle),
+                axis: (x: 0, y: 1, z: 0),
+                anchor: dragOffset.width >= 0 ? .leading : .trailing,
+                perspective: 0.55
+            )
+            .opacity(pageFade)
             .gesture(
-                DragGesture()
+                DragGesture(minimumDistance: 16)
                     .onChanged { value in
-                        dragOffset = value.translation
+                        guard !isAnimatingTurn else { return }
+                        if value.translation.width < 0 && currentIndex == 0 {
+                            // Physical book cover resistance on first page
+                            dragOffset = CGSize(width: value.translation.width * 0.22, height: 0)
+                        } else {
+                            dragOffset = CGSize(width: value.translation.width, height: 0)
+                        }
                     }
                     .onEnded { value in
-                        if value.translation.width > 105 {
-                            commitSwipe(knew: true)
-                        } else if value.translation.width < -105 {
-                            commitSwipe(knew: false)
+                        guard !isAnimatingTurn else { return }
+                        let dx = value.translation.width
+                        let predicted = value.predictedEndTranslation.width
+
+                        if dx > 60 || predicted > 110 {
+                            turnPage(forward: true)
+                        } else if (dx < -60 || predicted < -110) && currentIndex > 0 {
+                            turnPage(forward: false)
                         } else {
-                            withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) {
+                            withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
                                 dragOffset = .zero
                             }
                         }
                     }
             )
             .onTapGesture {
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) {
-                    isFlipped.toggle()
-                }
+                flipActiveCard(card)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func cardFace(
-        title: String,
+        badge: String,
         text: String,
         imageFile: String?,
         occlusions: [OcclusionRect],
@@ -184,163 +213,215 @@ struct FlashcardsStudyView: View {
         isStarred: Bool,
         onToggleStar: @escaping () -> Void
     ) -> some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 10) {
-                Text(title)
+        let hasImage = imageFile != nil && MediaStore.shared.loadImage(fileName: imageFile) != nil
+        let hasText = !text.isEmpty
+
+        return VStack(spacing: 12) {
+            // Top minimal action bar with HIG 44x44pt hit targets
+            HStack(spacing: 4) {
+                Text(badge)
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
+                    .padding(.vertical, 5)
                     .background(Color.accentColor.opacity(0.12))
                     .foregroundStyle(Color.accentColor)
                     .clipShape(Capsule())
 
-                if !text.isEmpty {
-                    Button {
+                if hasText {
+                    YanHitIconButton {
+                        YanHaptics.selection()
                         speechService.speak(text, languageCode: languageCode)
                     } label: {
-                        Image(systemName: "speaker.wave.2.circle.fill")
-                            .font(.title3)
+                        Image(systemName: speechService.isSpeaking ? "speaker.wave.3.fill" : "speaker.wave.2.fill")
+                            .font(.body.weight(.semibold))
                             .foregroundStyle(Color.accentColor)
+                            .symbolEffect(.pulse, isActive: speechService.isSpeaking)
                     }
+                    .accessibilityLabel("語音朗讀")
                 }
 
                 if let customAudioFile {
-                    Button {
+                    YanHitIconButton {
+                        YanHaptics.selection()
                         audioService.play(fileName: customAudioFile)
                     } label: {
                         Image(systemName: audioService.isPlaying ? "stop.circle.fill" : "mic.circle.fill")
-                            .font(.title3)
+                            .font(.body.weight(.semibold))
                             .foregroundStyle(.purple)
                     }
+                    .accessibilityLabel("播放自訂錄音")
                 }
 
                 Spacer()
 
-                Button(action: onToggleStar) {
+                YanHitIconButton {
+                    YanHaptics.selection()
+                    onToggleStar()
+                } label: {
                     Image(systemName: isStarred ? "star.fill" : "star")
                         .font(.title3)
                         .foregroundStyle(isStarred ? .yellow : .secondary)
                 }
+                .accessibilityLabel(isStarred ? "取消星號" : "加入星號")
             }
 
             Spacer(minLength: 4)
 
+            // Unified Simultaneous Image + Word Stage
             if let imageFile, let uiImage = MediaStore.shared.loadImage(fileName: imageFile) {
-                if !occlusions.isEmpty {
-                    OccludedImageView(image: uiImage, occlusions: occlusions, revealAll: revealOcclusions)
-                        .frame(height: text.isEmpty ? 260 : 190)
-                        .frame(maxWidth: .infinity)
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
-                } else {
-                    Image(uiImage: uiImage)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxHeight: text.isEmpty ? 280 : 190)
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                Group {
+                    if !occlusions.isEmpty {
+                        OccludedImageView(image: uiImage, occlusions: occlusions, revealAll: revealOcclusions)
+                            .frame(height: hasText ? 205 : 270)
+                    } else {
+                        Image(uiImage: uiImage)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxHeight: hasText ? 210 : 285)
+                    }
                 }
+                .frame(maxWidth: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16)
+                        .stroke(Color.primary.opacity(0.06), lineWidth: 1)
+                )
             }
 
-            if !text.isEmpty {
-                ScrollView {
-                    Text(text)
-                        .font(.title2.weight(.semibold))
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity)
+            if hasText {
+                ViewThatFits(in: .vertical) {
+                    wordContentBlock(text: text, notes: notes, hasImage: hasImage)
+                    ScrollView {
+                        wordContentBlock(text: text, notes: notes, hasImage: hasImage)
+                    }
+                    .frame(maxHeight: hasImage ? 150 : 260)
                 }
-                .frame(maxHeight: 150)
+            } else if let notes {
+                Text(notes)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
             }
+
+            Spacer(minLength: 4)
+
+            Text(occlusions.isEmpty ? "點按翻面 · 右滑下一張 · 左滑上一張" : "點按遮罩偷看 · 右滑下一張 · 左滑上一張")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 24))
+        .overlay(
+            RoundedRectangle(cornerRadius: 24)
+                .stroke(Color.primary.opacity(0.06), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.07), radius: 14, y: 6)
+    }
+
+    @ViewBuilder
+    private func wordContentBlock(text: String, notes: String?, hasImage: Bool) -> some View {
+        VStack(spacing: 8) {
+            Text(text)
+                .font(
+                    text.count <= 32
+                    ? .system(hasImage ? .title2 : .title, design: .rounded, weight: .bold)
+                    : .title3.weight(.semibold)
+                )
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.primary)
+                .frame(maxWidth: .infinity)
 
             if let notes {
                 Text(notes)
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                    .padding(.horizontal, 8)
-            }
-
-            Spacer(minLength: 4)
-
-            Text(occlusions.isEmpty ? "點擊卡片翻面 · 左右滑動分類" : "點擊遮罩可偷看 · 點擊卡片翻面")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-        }
-        .padding(22)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 24))
-        .shadow(color: .black.opacity(0.08), radius: 14, y: 6)
-    }
-
-    private func swipeBadge(title: String, color: Color, systemImage: String) -> some View {
-        Label(title, systemImage: systemImage)
-            .font(.headline)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background(color.opacity(0.9))
-            .foregroundStyle(.white)
-            .clipShape(Capsule())
-    }
-
-    private var controlBar: some View {
-        HStack(spacing: 16) {
-            Button {
-                undoLast()
-            } label: {
-                Image(systemName: "arrow.uturn.backward.circle.fill")
-                    .font(.system(size: 36))
-                    .foregroundStyle(history.isEmpty ? Color.secondary.opacity(0.35) : Color.secondary)
-            }
-            .disabled(history.isEmpty)
-
-            Button {
-                commitSwipe(knew: false)
-            } label: {
-                Label("再複習", systemImage: "xmark")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(Color.orange.opacity(0.16))
-                    .foregroundStyle(.orange)
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
-            }
-
-            Button {
-                commitSwipe(knew: true)
-            } label: {
-                Label("已熟記", systemImage: "checkmark")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(Color.green.opacity(0.16))
-                    .foregroundStyle(.green)
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .padding(.horizontal, 6)
             }
         }
+        .padding(.vertical, 4)
+    }
+
+    private var bottomPageBar: some View {
+        let activeCard = deck[currentIndex]
+        let isMastered = activeCard.mastery == .mastered
+
+        return HStack(spacing: 12) {
+            Button {
+                turnPage(forward: false)
+            } label: {
+                Label("上一張", systemImage: "chevron.left")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(minHeight: 44)
+                    .padding(.horizontal, 12)
+                    .background(Color(.secondarySystemGroupedBackground))
+                    .clipShape(Capsule())
+            }
+            .disabled(currentIndex == 0 || isAnimatingTurn)
+            .opacity(currentIndex == 0 ? 0.35 : 1)
+
+            Spacer()
+
+            Button {
+                YanHaptics.selection()
+                activeCard.mastery = isMastered ? .learning : .mastered
+                try? modelContext.save()
+            } label: {
+                Label(isMastered ? "已熟記" : "標記熟記", systemImage: isMastered ? "checkmark.circle.fill" : "circle")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(minHeight: 44)
+                    .padding(.horizontal, 16)
+                    .background(isMastered ? Color.green.opacity(0.16) : Color(.secondarySystemGroupedBackground))
+                    .foregroundStyle(isMastered ? .green : .secondary)
+                    .clipShape(Capsule())
+            }
+
+            Spacer()
+
+            Button {
+                turnPage(forward: true)
+            } label: {
+                HStack(spacing: 4) {
+                    Text(currentIndex + 1 < deck.count ? "下一張" : "完成")
+                    Image(systemName: "chevron.right")
+                }
+                .font(.subheadline.weight(.semibold))
+                .frame(minHeight: 44)
+                .padding(.horizontal, 14)
+                .background(Color.accentColor.opacity(0.14))
+                .foregroundStyle(Color.accentColor)
+                .clipShape(Capsule())
+            }
+            .disabled(isAnimatingTurn)
+        }
+        .padding(.top, 4)
     }
 
     private var summaryView: some View {
         VStack(spacing: 20) {
-            Image(systemName: "party.popper.fill")
-                .font(.system(size: 56))
+            Image(systemName: "book.pages.fill")
+                .font(.system(size: 54))
                 .foregroundStyle(Color.accentColor)
 
             Text("本輪翻卡完成！")
                 .font(.title.bold())
 
             HStack(spacing: 24) {
-                VStack {
-                    Text("\(knownCount)")
+                VStack(spacing: 4) {
+                    Text("\(deck.count)")
                         .font(.title2.bold())
-                        .foregroundStyle(.green)
-                    Text("已熟記")
+                    Text("已瀏覽")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                VStack {
-                    Text("\(learningCount)")
+                VStack(spacing: 4) {
+                    Text("\(masteredInDeckCount)")
                         .font(.title2.bold())
-                        .foregroundStyle(.orange)
-                    Text("需再複習")
+                        .foregroundStyle(.green)
+                    Text("已標記熟記")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -350,14 +431,25 @@ struct FlashcardsStudyView: View {
             .background(Color(.secondarySystemGroupedBackground))
             .clipShape(RoundedRectangle(cornerRadius: 16))
 
-            Button("再練習一輪") {
+            Button("從頭再翻一輪") {
                 restartRound(onlyUnlearned: false)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
+            .frame(maxWidth: .infinity)
 
-            if learningCount > 0 {
-                Button("只重練「需再複習」卡片") {
+            if !deck.isEmpty {
+                Button("返回最後一張繼續看") {
+                    isFinished = false
+                    currentIndex = max(0, deck.count - 1)
+                    isFlipped = false
+                }
+                .buttonStyle(.bordered)
+            }
+
+            let unmastered = deck.filter { $0.mastery != .mastered }
+            if !unmastered.isEmpty && unmastered.count < deck.count {
+                Button("只複習尚未熟記卡片（\(unmastered.count) 張）") {
                     restartRound(onlyUnlearned: true)
                 }
                 .buttonStyle(.bordered)
@@ -371,15 +463,71 @@ struct FlashcardsStudyView: View {
         audioService.stopAll()
     }
 
+    private func flipActiveCard(_ card: Flashcard) {
+        YanHaptics.flip()
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.82)) {
+            isFlipped.toggle()
+        }
+        if autoSpeakOnFlip {
+            let text = isFlipped ? card.definition : card.term
+            let lang = isFlipped ? studySet.backLang : studySet.frontLang
+            if !text.isEmpty {
+                speechService.speak(text, languageCode: lang)
+            }
+        }
+    }
+
+    private func turnPage(forward: Bool) {
+        guard !isAnimatingTurn else { return }
+        if !forward && currentIndex == 0 {
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                dragOffset = .zero
+            }
+            return
+        }
+
+        stopAudio()
+        isAnimatingTurn = true
+        YanHaptics.pageTurn()
+
+        let exitX: CGFloat = forward ? 430 : -430
+        withAnimation(.easeIn(duration: 0.17)) {
+            dragOffset = CGSize(width: exitX, height: 0)
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.17) {
+            isFlipped = false
+            if forward {
+                if currentIndex + 1 < deck.count {
+                    currentIndex += 1
+                    dragOffset = CGSize(width: -180, height: 0)
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.85)) {
+                        dragOffset = .zero
+                    }
+                } else {
+                    dragOffset = .zero
+                    recordSession()
+                    YanHaptics.success()
+                    isFinished = true
+                }
+            } else {
+                currentIndex = max(0, currentIndex - 1)
+                dragOffset = CGSize(width: 180, height: 0)
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.85)) {
+                    dragOffset = .zero
+                }
+            }
+            isAnimatingTurn = false
+        }
+    }
+
     private func loadDeck() {
         let base = starredOnly ? studySet.starredCards : studySet.sortedCards
         deck = isShuffled ? base.shuffled() : base
         currentIndex = 0
         isFlipped = false
         dragOffset = .zero
-        history = []
-        knownCount = 0
-        learningCount = 0
+        isAnimatingTurn = false
         isFinished = false
         sessionStart = Date()
     }
@@ -391,14 +539,13 @@ struct FlashcardsStudyView: View {
         currentIndex = 0
         isFlipped = false
         dragOffset = .zero
-        history = []
-        knownCount = 0
-        learningCount = 0
+        isAnimatingTurn = false
         isFinished = false
         sessionStart = Date()
     }
 
     private func toggleShuffle() {
+        YanHaptics.selection()
         isShuffled.toggle()
         loadDeck()
     }
@@ -408,58 +555,13 @@ struct FlashcardsStudyView: View {
         try? modelContext.save()
     }
 
-    private func commitSwipe(knew: Bool) {
-        guard currentIndex < deck.count else { return }
-        stopAudio()
-        let card = deck[currentIndex]
-        history.append((index: currentIndex, previousMastery: card.mastery, knew: knew))
-        card.mastery = knew ? .mastered : .learning
-        if knew {
-            knownCount += 1
-        } else {
-            learningCount += 1
-        }
-        try? modelContext.save()
-
-        let exitOffset: CGFloat = knew ? 420 : -420
-        withAnimation(.easeIn(duration: 0.18)) {
-            dragOffset = CGSize(width: exitOffset, height: 20)
-        }
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
-            dragOffset = .zero
-            isFlipped = false
-            if currentIndex + 1 < deck.count {
-                currentIndex += 1
-            } else {
-                recordSession()
-                isFinished = true
-            }
-        }
-    }
-
-    private func undoLast() {
-        guard let last = history.popLast(), last.index < deck.count else { return }
-        let card = deck[last.index]
-        card.mastery = last.previousMastery
-        if last.knew {
-            knownCount = max(0, knownCount - 1)
-        } else {
-            learningCount = max(0, learningCount - 1)
-        }
-        try? modelContext.save()
-        currentIndex = last.index
-        isFlipped = false
-        dragOffset = .zero
-    }
-
     private func recordSession() {
         let duration = max(1, Int(Date().timeIntervalSince(sessionStart)))
         let session = StudySession(
             setTitle: studySet.title,
             mode: .flashcards,
             totalCards: deck.count,
-            correctCards: knownCount,
+            correctCards: masteredInDeckCount,
             durationSeconds: duration
         )
         modelContext.insert(session)

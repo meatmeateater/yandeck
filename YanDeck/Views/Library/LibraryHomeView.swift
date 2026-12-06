@@ -4,6 +4,8 @@ import SwiftData
 struct LibraryHomeView: View {
     @Environment(\.modelContext) private var modelContext
 
+    @Binding var selectedTab: Int
+
     @Query(sort: \StudySet.updatedAt, order: .reverse) private var studySets: [StudySet]
     @Query(sort: \Folder.createdAt) private var folders: [Folder]
     @Query(sort: \Tag.name) private var tags: [Tag]
@@ -15,7 +17,12 @@ struct LibraryHomeView: View {
     @State private var showPackageImporter = false
     @State private var importResultMessage: String?
     @State private var showFolderTagManager = false
+    @State private var setPendingDeletion: StudySet?
     @State private var navigationPath: [StudySet] = []
+
+    init(selectedTab: Binding<Int> = .constant(0)) {
+        _selectedTab = selectedTab
+    }
 
     private var filteredSets: [StudySet] {
         studySets.filter { set in
@@ -35,23 +42,37 @@ struct LibraryHomeView: View {
             List {
                 if dueCount > 0 {
                     Section {
-                        HStack(spacing: 12) {
-                            Image(systemName: "clock.badge.checkmark.fill")
-                                .font(.title2)
-                                .foregroundStyle(.white)
-                                .frame(width: 44, height: 44)
-                                .background(Color.orange)
-                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                        Button {
+                            YanHaptics.selection()
+                            selectedTab = 1
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "clock.badge.checkmark.fill")
+                                    .font(.title2)
+                                    .foregroundStyle(.white)
+                                    .frame(width: 44, height: 44)
+                                    .background(Color.orange)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12))
 
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("今日待複習卡片：\(dueCount) 張")
-                                    .font(.headline)
-                                Text("使用「今日複習」分頁依記憶曲線強化記憶")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("今日待複習卡片：\(dueCount) 張")
+                                        .font(.headline)
+                                        .foregroundStyle(.primary)
+                                    Text("點擊立即前往間隔複習")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+
+                                Spacer()
+
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
                             }
+                            .padding(.vertical, 4)
+                            .contentShape(Rectangle())
                         }
-                        .padding(.vertical, 4)
+                        .buttonStyle(.plain)
                     }
                 }
 
@@ -73,8 +94,15 @@ struct LibraryHomeView: View {
                             NavigationLink(value: set) {
                                 studySetRow(set)
                             }
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button(role: .destructive) {
+                                    YanHaptics.warning()
+                                    setPendingDeletion = set
+                                } label: {
+                                    Label("刪除", systemImage: "trash")
+                                }
+                            }
                         }
-                        .onDelete(perform: deleteStudySets)
                     }
                 } header: {
                     Text("我的學習集（\(filteredSets.count)）")
@@ -112,6 +140,7 @@ struct LibraryHomeView: View {
                     } label: {
                         Image(systemName: "plus.circle.fill")
                             .font(.title3)
+                            .frame(minWidth: 44, minHeight: 44)
                     }
                 }
             }
@@ -125,6 +154,24 @@ struct LibraryHomeView: View {
             }
             .sheet(isPresented: $showFolderTagManager) {
                 FolderTagManageSheet()
+            }
+            .confirmationDialog(
+                "確定刪除學習集「\(setPendingDeletion?.title ?? "")」？",
+                isPresented: Binding(
+                    get: { setPendingDeletion != nil },
+                    set: { if !$0 { setPendingDeletion = nil } }
+                ),
+                titleVisibility: .visible
+            ) {
+                Button("刪除（共 \(setPendingDeletion?.cards.count ?? 0) 張卡片與照片）", role: .destructive) {
+                    if let target = setPendingDeletion {
+                        deleteStudySet(target)
+                    }
+                    setPendingDeletion = nil
+                }
+                Button("取消", role: .cancel) {
+                    setPendingDeletion = nil
+                }
             }
             .fileImporter(
                 isPresented: $showPackageImporter,
@@ -198,7 +245,10 @@ struct LibraryHomeView: View {
         color: Color,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        Button {
+            YanHaptics.selection()
+            action()
+        } label: {
             HStack(spacing: 4) {
                 if let systemImage {
                     Image(systemName: systemImage)
@@ -206,70 +256,102 @@ struct LibraryHomeView: View {
                 Text(title)
             }
             .font(.caption.weight(.semibold))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 36)
             .background(isSelected ? color : color.opacity(0.12))
             .foregroundStyle(isSelected ? .white : color)
             .clipShape(Capsule())
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
     }
 
     private func studySetRow(_ set: StudySet) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(set.title)
-                    .font(.headline)
-                Spacer()
-                Text("\(set.cards.count) 卡")
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Color.accentColor.opacity(0.12))
-                    .foregroundStyle(Color.accentColor)
-                    .clipShape(Capsule())
+        let coverFile = set.sortedCards.compactMap { $0.frontImageFile ?? $0.backImageFile }.first
+        let photoCardCount = set.cards.filter(\.hasAnyImage).count
+        let progress = set.cards.isEmpty ? 0.0 : Double(set.masteredCount) / Double(set.cards.count)
+
+        return HStack(spacing: 12) {
+            if let coverFile, let thumb = MediaStore.shared.loadThumbnail(fileName: coverFile) {
+                Image(uiImage: thumb)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 52, height: 52)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+            } else {
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(Color.accentColor.opacity(0.12))
+                    .frame(width: 52, height: 52)
+                    .overlay {
+                        Image(systemName: set.folder?.iconName ?? "rectangle.stack.fill")
+                            .foregroundStyle(Color.accentColor)
+                    }
             }
 
-            if !set.summary.isEmpty {
-                Text(set.summary)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-
-            HStack(spacing: 10) {
-                if let folder = set.folder {
-                    Label(folder.name, systemImage: folder.iconName)
-                        .font(.caption2)
-                        .foregroundStyle(Color(hex: folder.colorHex))
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Text(set.title)
+                        .font(.headline)
+                        .lineLimit(1)
+                    Spacer()
+                    Text("\(set.cards.count) 卡")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.accentColor.opacity(0.12))
+                        .foregroundStyle(Color.accentColor)
+                        .clipShape(Capsule())
                 }
 
-                ForEach(set.tags.prefix(3)) { tag in
-                    Text("#\(tag.name)")
-                        .font(.caption2)
-                        .foregroundStyle(Color(hex: tag.colorHex))
+                if !set.summary.isEmpty {
+                    Text(set.summary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
 
-                Spacer()
+                HStack(spacing: 8) {
+                    if let folder = set.folder {
+                        Label(folder.name, systemImage: folder.iconName)
+                            .font(.caption2)
+                            .foregroundStyle(Color(hex: folder.colorHex))
+                    }
+
+                    if photoCardCount > 0 {
+                        Label("\(photoCardCount)", systemImage: "photo")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    ForEach(set.tags.prefix(2)) { tag in
+                        Text("#\(tag.name)")
+                            .font(.caption2)
+                            .foregroundStyle(Color(hex: tag.colorHex))
+                    }
+
+                    Spacer()
+
+                    if !set.cards.isEmpty {
+                        Text("熟記 \(set.masteredCount)/\(set.cards.count)")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                }
 
                 if !set.cards.isEmpty {
-                    Text("熟記 \(set.masteredCount)/\(set.cards.count)")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                    ProgressView(value: progress)
+                        .tint(.green)
                 }
             }
         }
         .padding(.vertical, 4)
     }
 
-    private func deleteStudySets(at offsets: IndexSet) {
-        let targets = offsets.map { filteredSets[$0] }
-        for set in targets {
-            for file in set.allReferencedMediaFiles {
-                MediaStore.shared.deleteMedia(fileName: file)
-            }
-            modelContext.delete(set)
+    private func deleteStudySet(_ set: StudySet) {
+        for file in set.allReferencedMediaFiles {
+            MediaStore.shared.deleteMedia(fileName: file)
         }
+        modelContext.delete(set)
         try? modelContext.save()
     }
 }
