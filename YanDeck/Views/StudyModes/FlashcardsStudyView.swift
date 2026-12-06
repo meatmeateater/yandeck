@@ -19,6 +19,9 @@ struct FlashcardsStudyView: View {
     @State private var isShuffled = false
     @State private var sessionStart = Date()
 
+    @State private var speechService = SpeechService.shared
+    @State private var audioService = AudioRecorderService.shared
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 16) {
@@ -41,21 +44,25 @@ struct FlashcardsStudyView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("結束") { dismiss() }
+                    Button("結束") {
+                        stopAudio()
+                        dismiss()
+                    }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    HStack(spacing: 12) {
-                        Button {
-                            toggleShuffle()
-                        } label: {
-                            Image(systemName: isShuffled ? "shuffle.circle.fill" : "shuffle")
-                        }
-                        .accessibilityLabel("隨機洗牌")
+                    Button {
+                        toggleShuffle()
+                    } label: {
+                        Image(systemName: isShuffled ? "shuffle.circle.fill" : "shuffle")
                     }
+                    .accessibilityLabel("隨機洗牌")
                 }
             }
             .onAppear {
                 loadDeck()
+            }
+            .onDisappear {
+                stopAudio()
             }
         }
     }
@@ -85,14 +92,19 @@ struct FlashcardsStudyView: View {
         let isSwipingRight = dragOffset.width > 20
         let isSwipingLeft = dragOffset.width < -20
 
+        let backImage = card.backImageFile ?? (card.occlusions.isEmpty ? nil : card.frontImageFile)
+
         return ZStack {
-            // Card Front & Back with 3D Y-axis rotation
             ZStack {
                 cardFace(
                     title: "正面",
                     text: card.term,
                     imageFile: card.frontImageFile,
+                    occlusions: card.occlusions,
+                    revealOcclusions: false,
                     notes: nil,
+                    languageCode: studySet.frontLang,
+                    customAudioFile: card.customAudioFile,
                     isStarred: card.isStarred,
                     onToggleStar: { toggleStar(card) }
                 )
@@ -101,8 +113,12 @@ struct FlashcardsStudyView: View {
                 cardFace(
                     title: "背面",
                     text: card.definition,
-                    imageFile: card.backImageFile,
+                    imageFile: backImage,
+                    occlusions: card.backImageFile == nil ? card.occlusions : [],
+                    revealOcclusions: true,
                     notes: card.notes.isEmpty ? nil : card.notes,
+                    languageCode: studySet.backLang,
+                    customAudioFile: card.customAudioFile,
                     isStarred: card.isStarred,
                     onToggleStar: { toggleStar(card) }
                 )
@@ -160,12 +176,16 @@ struct FlashcardsStudyView: View {
         title: String,
         text: String,
         imageFile: String?,
+        occlusions: [OcclusionRect],
+        revealOcclusions: Bool,
         notes: String?,
+        languageCode: String,
+        customAudioFile: String?,
         isStarred: Bool,
         onToggleStar: @escaping () -> Void
     ) -> some View {
         VStack(spacing: 14) {
-            HStack {
+            HStack(spacing: 10) {
                 Text(title)
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 10)
@@ -173,6 +193,26 @@ struct FlashcardsStudyView: View {
                     .background(Color.accentColor.opacity(0.12))
                     .foregroundStyle(Color.accentColor)
                     .clipShape(Capsule())
+
+                if !text.isEmpty {
+                    Button {
+                        speechService.speak(text, languageCode: languageCode)
+                    } label: {
+                        Image(systemName: "speaker.wave.2.circle.fill")
+                            .font(.title3)
+                            .foregroundStyle(Color.accentColor)
+                    }
+                }
+
+                if let customAudioFile {
+                    Button {
+                        audioService.play(fileName: customAudioFile)
+                    } label: {
+                        Image(systemName: audioService.isPlaying ? "stop.circle.fill" : "mic.circle.fill")
+                            .font(.title3)
+                            .foregroundStyle(.purple)
+                    }
+                }
 
                 Spacer()
 
@@ -186,11 +226,18 @@ struct FlashcardsStudyView: View {
             Spacer(minLength: 4)
 
             if let imageFile, let uiImage = MediaStore.shared.loadImage(fileName: imageFile) {
-                Image(uiImage: uiImage)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxHeight: text.isEmpty ? 280 : 190)
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                if !occlusions.isEmpty {
+                    OccludedImageView(image: uiImage, occlusions: occlusions, revealAll: revealOcclusions)
+                        .frame(height: text.isEmpty ? 260 : 190)
+                        .frame(maxWidth: .infinity)
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                } else {
+                    Image(uiImage: uiImage)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxHeight: text.isEmpty ? 280 : 190)
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                }
             }
 
             if !text.isEmpty {
@@ -200,7 +247,7 @@ struct FlashcardsStudyView: View {
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity)
                 }
-                .frame(maxHeight: 160)
+                .frame(maxHeight: 150)
             }
 
             if let notes {
@@ -213,7 +260,7 @@ struct FlashcardsStudyView: View {
 
             Spacer(minLength: 4)
 
-            Text("點擊卡片翻面 · 左右滑動分類")
+            Text(occlusions.isEmpty ? "點擊卡片翻面 · 左右滑動分類" : "點擊遮罩可偷看 · 點擊卡片翻面")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
         }
@@ -319,6 +366,11 @@ struct FlashcardsStudyView: View {
         .padding()
     }
 
+    private func stopAudio() {
+        speechService.stop()
+        audioService.stopAll()
+    }
+
     private func loadDeck() {
         let base = starredOnly ? studySet.starredCards : studySet.sortedCards
         deck = isShuffled ? base.shuffled() : base
@@ -358,6 +410,7 @@ struct FlashcardsStudyView: View {
 
     private func commitSwipe(knew: Bool) {
         guard currentIndex < deck.count else { return }
+        stopAudio()
         let card = deck[currentIndex]
         history.append((index: currentIndex, previousMastery: card.mastery, knew: knew))
         card.mastery = knew ? .mastered : .learning

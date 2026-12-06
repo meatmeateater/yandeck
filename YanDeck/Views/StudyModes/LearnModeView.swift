@@ -92,9 +92,19 @@ struct LearnModeView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12))
             }
             if !q.promptText.isEmpty {
-                Text(q.promptText)
-                    .font(.title2.weight(.bold))
-                    .multilineTextAlignment(.center)
+                HStack(spacing: 8) {
+                    Text(q.promptText)
+                        .font(.title2.weight(.bold))
+                        .multilineTextAlignment(.center)
+                    Button {
+                        let lang = direction == .frontToBack ? studySet.frontLang : studySet.backLang
+                        SpeechService.shared.speak(q.promptText, languageCode: lang)
+                    } label: {
+                        Image(systemName: "speaker.wave.2.circle.fill")
+                            .font(.title3)
+                            .foregroundStyle(Color.accentColor)
+                    }
+                }
             }
         }
         .padding(20)

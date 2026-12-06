@@ -9,6 +9,8 @@ struct StudySetDetailView: View {
     @State private var starredOnly = false
     @State private var showSetEditor = false
     @State private var showNewCardSheet = false
+    @State private var showSmartGenerator = false
+    @State private var showBatchOCR = false
     @State private var editingCard: Flashcard?
     @State private var activeStudyMode: StudyModeType?
 
@@ -36,8 +38,22 @@ struct StudySetDetailView: View {
                 } label: {
                     Image(systemName: "slider.horizontal.3")
                 }
-                Button {
-                    showNewCardSheet = true
+                Menu {
+                    Button {
+                        showNewCardSheet = true
+                    } label: {
+                        Label("手動新增單字卡", systemImage: "square.and.pencil")
+                    }
+                    Button {
+                        showBatchOCR = true
+                    } label: {
+                        Label("拍照 / 圖片 OCR 掃描建卡", systemImage: "text.viewfinder")
+                    }
+                    Button {
+                        showSmartGenerator = true
+                    } label: {
+                        Label("貼上筆記智慧生卡", systemImage: "wand.and.stars")
+                    }
                 } label: {
                     Image(systemName: "plus")
                 }
@@ -48,6 +64,28 @@ struct StudySetDetailView: View {
         }
         .sheet(isPresented: $showNewCardSheet) {
             CardEditorSheet(studySet: studySet)
+        }
+        .sheet(isPresented: $showSmartGenerator) {
+            SmartCardGeneratorSheet(studySet: studySet)
+        }
+        .sheet(isPresented: $showBatchOCR) {
+            OCRScannerSheet(mode: .batchCreate { drafts in
+                var nextOrder = (studySet.cards.map(\.sortOrder).max() ?? -1) + 1
+                for draft in drafts {
+                    let card = Flashcard(
+                        term: draft.term,
+                        definition: draft.definition,
+                        notes: draft.notes,
+                        sortOrder: nextOrder,
+                        studySet: studySet
+                    )
+                    nextOrder += 1
+                    modelContext.insert(card)
+                    studySet.cards.append(card)
+                }
+                studySet.updatedAt = Date()
+                try? modelContext.save()
+            })
         }
         .sheet(item: $editingCard) { card in
             CardEditorSheet(studySet: studySet, existingCard: card)

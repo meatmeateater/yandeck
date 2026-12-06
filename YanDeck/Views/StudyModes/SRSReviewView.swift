@@ -88,20 +88,29 @@ struct SRSReviewView: View {
 
     private var cardArea: some View {
         let card = queue[currentIndex]
+        let backImage = card.backImageFile ?? (card.occlusions.isEmpty ? nil : card.frontImageFile)
         return ZStack {
             srsCardFace(
                 badge: "正面",
                 text: card.term,
                 imageFile: card.frontImageFile,
-                notes: nil
+                occlusions: card.occlusions,
+                revealOcclusions: false,
+                notes: nil,
+                languageCode: card.studySet?.frontLang ?? "en-US",
+                customAudioFile: card.customAudioFile
             )
             .opacity(isFlipped ? 0 : 1)
 
             srsCardFace(
                 badge: "背面",
                 text: card.definition,
-                imageFile: card.backImageFile,
-                notes: card.notes.isEmpty ? nil : card.notes
+                imageFile: backImage,
+                occlusions: card.backImageFile == nil ? card.occlusions : [],
+                revealOcclusions: true,
+                notes: card.notes.isEmpty ? nil : card.notes,
+                languageCode: card.studySet?.backLang ?? "zh-TW",
+                customAudioFile: card.customAudioFile
             )
             .rotation3DEffect(.degrees(180), axis: (x: 0, y: 1, z: 0))
             .opacity(isFlipped ? 1 : 0)
@@ -112,12 +121,25 @@ struct SRSReviewView: View {
                 isFlipped.toggle()
             }
         }
+        .onDisappear {
+            SpeechService.shared.stop()
+            AudioRecorderService.shared.stopAll()
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func srsCardFace(badge: String, text: String, imageFile: String?, notes: String?) -> some View {
+    private func srsCardFace(
+        badge: String,
+        text: String,
+        imageFile: String?,
+        occlusions: [OcclusionRect],
+        revealOcclusions: Bool,
+        notes: String?,
+        languageCode: String,
+        customAudioFile: String?
+    ) -> some View {
         VStack(spacing: 14) {
-            HStack {
+            HStack(spacing: 10) {
                 Text(badge)
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 10)
@@ -125,17 +147,45 @@ struct SRSReviewView: View {
                     .background(Color.accentColor.opacity(0.14))
                     .foregroundStyle(Color.accentColor)
                     .clipShape(Capsule())
+
+                if !text.isEmpty {
+                    Button {
+                        SpeechService.shared.speak(text, languageCode: languageCode)
+                    } label: {
+                        Image(systemName: "speaker.wave.2.circle.fill")
+                            .font(.title3)
+                            .foregroundStyle(Color.accentColor)
+                    }
+                }
+
+                if let customAudioFile {
+                    Button {
+                        AudioRecorderService.shared.play(fileName: customAudioFile)
+                    } label: {
+                        Image(systemName: "mic.circle.fill")
+                            .font(.title3)
+                            .foregroundStyle(.purple)
+                    }
+                }
+
                 Spacer()
             }
 
             Spacer(minLength: 4)
 
             if let imageFile, let img = MediaStore.shared.loadImage(fileName: imageFile) {
-                Image(uiImage: img)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxHeight: 190)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                if !occlusions.isEmpty {
+                    OccludedImageView(image: img, occlusions: occlusions, revealAll: revealOcclusions)
+                        .frame(height: 190)
+                        .frame(maxWidth: .infinity)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                } else {
+                    Image(uiImage: img)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxHeight: 190)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
             }
 
             if !text.isEmpty {
