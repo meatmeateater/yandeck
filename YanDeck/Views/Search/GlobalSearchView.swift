@@ -1,0 +1,108 @@
+import SwiftUI
+import SwiftData
+
+struct GlobalSearchView: View {
+    @Query(sort: \StudySet.updatedAt, order: .reverse) private var studySets: [StudySet]
+    @Query(sort: \Flashcard.createdAt, order: .reverse) private var flashcards: [Flashcard]
+
+    @State private var queryText = ""
+
+    private var trimmedQuery: String {
+        queryText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var matchingSets: [StudySet] {
+        guard !trimmedQuery.isEmpty else { return [] }
+        return studySets.filter { set in
+            set.title.localizedCaseInsensitiveContains(trimmedQuery) ||
+            set.summary.localizedCaseInsensitiveContains(trimmedQuery) ||
+            set.tags.contains(where: { $0.name.localizedCaseInsensitiveContains(trimmedQuery) })
+        }
+    }
+
+    private var matchingCards: [Flashcard] {
+        guard !trimmedQuery.isEmpty else { return [] }
+        return flashcards.filter { card in
+            card.term.localizedCaseInsensitiveContains(trimmedQuery) ||
+            card.definition.localizedCaseInsensitiveContains(trimmedQuery) ||
+            card.notes.localizedCaseInsensitiveContains(trimmedQuery)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if trimmedQuery.isEmpty {
+                    ContentUnavailableView(
+                        "全域搜尋",
+                        systemImage: "magnifyingglass",
+                        description: Text("輸入單字、解釋、筆記或學習集標籤，即時跨所有卡片庫查找。")
+                    )
+                } else if matchingSets.isEmpty && matchingCards.isEmpty {
+                    ContentUnavailableView.search(text: trimmedQuery)
+                } else {
+                    List {
+                        if !matchingSets.isEmpty {
+                            Section("學習集（\(matchingSets.count)）") {
+                                ForEach(matchingSets) { set in
+                                    NavigationLink {
+                                        StudySetDetailView(studySet: set)
+                                    } label: {
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text(set.title)
+                                                .font(.headline)
+                                            Text("\(set.cards.count) 張卡片")
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if !matchingCards.isEmpty {
+                            Section("單字卡（\(matchingCards.count)）") {
+                                ForEach(matchingCards) { card in
+                                    if let parentSet = card.studySet {
+                                        NavigationLink {
+                                            StudySetDetailView(studySet: parentSet)
+                                        } label: {
+                                            cardSearchRow(card: card, setTitle: parentSet.title)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("搜尋")
+            .searchable(text: $queryText, prompt: "搜尋單字、解釋、筆記或標籤")
+        }
+    }
+
+    private func cardSearchRow(card: Flashcard, setTitle: String) -> some View {
+        HStack(spacing: 10) {
+            if let file = card.frontImageFile ?? card.backImageFile,
+               let thumb = MediaStore.shared.loadThumbnail(fileName: file) {
+                Image(uiImage: thumb)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 42, height: 42)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(card.term.isEmpty ? "（圖片卡片）" : card.term)
+                    .font(.headline)
+                Text(card.definition)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Text("來自：\(setTitle)")
+                    .font(.caption2)
+                    .foregroundStyle(Color.accentColor)
+            }
+        }
+    }
+}

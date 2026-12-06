@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>com.yandeck.app</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>yandeck</string>
+			</array>
+		</dict>
+	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>YanDeck 需要使用相機來拍攝單字卡照片與掃描筆記文字。</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>YanDeck 需要使用麥克風來為單字卡錄製自訂發音或口頭筆記。</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>YanDeck 需要存取相簿以選擇圖片放入單字卡或進行 OCR 文字辨識。</string>
+</dict>
+</plist>
