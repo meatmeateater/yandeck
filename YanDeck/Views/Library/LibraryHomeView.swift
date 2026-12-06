@@ -315,26 +315,30 @@ struct LibraryHomeView: View {
                         Label(folder.name, systemImage: folder.iconName)
                             .font(.caption2)
                             .foregroundStyle(Color(hex: folder.colorHex))
+                            .lineLimit(1)
                     }
 
                     if photoCardCount > 0 {
                         Label("\(photoCardCount)", systemImage: "photo")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
+                            .fixedSize()
                     }
 
-                    ForEach(set.tags.prefix(2)) { tag in
-                        Text("#\(tag.name)")
+                    if let firstTag = set.tags.first {
+                        Text("#\(firstTag.name)")
                             .font(.caption2)
-                            .foregroundStyle(Color(hex: tag.colorHex))
+                            .foregroundStyle(Color(hex: firstTag.colorHex))
+                            .lineLimit(1)
                     }
 
-                    Spacer()
+                    Spacer(minLength: 4)
 
                     if !set.cards.isEmpty {
                         Text("熟記 \(set.masteredCount)/\(set.cards.count)")
                             .font(.caption2.monospacedDigit())
                             .foregroundStyle(.secondary)
+                            .fixedSize()
                     }
                 }
 
