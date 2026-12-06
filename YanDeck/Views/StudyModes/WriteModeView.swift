@@ -38,11 +38,13 @@ struct WriteModeView: View {
                 }
             }
             .padding()
+            .background(YanTheme.canvasGradient.ignoresSafeArea())
             .navigationTitle("拼寫模式")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("結束") { dismiss() }
+                        .foregroundStyle(YanTheme.brandRose)
                 }
             }
             .onAppear { startRound() }
@@ -54,16 +56,18 @@ struct WriteModeView: View {
             HStack {
                 Text("第 \(currentIndex + 1) / \(writableCards.count) 題")
                     .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(YanTheme.ink)
                 Spacer()
                 Text("答對 \(correctCount)")
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.green)
+                    .foregroundStyle(YanTheme.berrySuccess)
             }
             ProgressView(value: Double(currentIndex), total: Double(max(writableCards.count, 1)))
+                .tint(YanTheme.brandRose)
             if skippedImageOnlyCount > 0 {
                 Text("已自動略過 \(skippedImageOnlyCount) 張無正面文字的純圖片卡")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(YanTheme.mutedInk)
             }
         }
     }
@@ -73,7 +77,7 @@ struct WriteModeView: View {
         return VStack(spacing: 12) {
             Text("請根據背面提示輸入正面詞彙")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(YanTheme.mutedInk)
 
             if let imgFile = card.backImageFile,
                let img = MediaStore.shared.loadImage(fileName: imgFile) {
@@ -81,25 +85,27 @@ struct WriteModeView: View {
                     .resizable()
                     .scaledToFit()
                     .frame(maxHeight: 150)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
 
             if !card.trimmedDefinition.isEmpty {
                 Text(card.trimmedDefinition)
                     .font(.title3.weight(.bold))
+                    .foregroundStyle(YanTheme.ink)
                     .multilineTextAlignment(.center)
             }
 
             if showHint {
                 Text("提示：\(hintText(for: card.trimmedTerm))")
                     .font(.caption.monospaced())
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(YanTheme.brandRose)
             }
         }
         .padding(20)
         .frame(maxWidth: .infinity)
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .background(YanTheme.cardSurface)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(YanTheme.border, lineWidth: 1))
     }
 
     private var answerInputArea: some View {
@@ -116,45 +122,48 @@ struct WriteModeView: View {
                 }
 
             if let result = submittedResult {
-                VStack(spacing: 10) {
+                VStack(spacing: 12) {
                     HStack {
                         Image(systemName: result ? "checkmark.circle.fill" : "xmark.circle.fill")
                         Text(result ? "完全正確！" : "正確答案：\(card.trimmedTerm)")
                             .font(.headline)
                     }
-                    .foregroundStyle(result ? .green : .red)
+                    .foregroundStyle(result ? YanTheme.berrySuccess : YanTheme.coralAlert)
 
-                    HStack(spacing: 12) {
+                    HStack(spacing: 10) {
                         if !result {
-                            Button("覆判：我答對了") {
+                            Button("算我答對") {
+                                YanHaptics.selection()
                                 correctCount += 1
                                 submittedResult = true
                             }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(YanSecondaryButtonStyle())
+                            .fixedSize(horizontal: true, vertical: false)
                         }
 
                         Button(currentIndex + 1 < writableCards.count ? "下一題" : "完成") {
                             advance()
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(YanPrimaryButtonStyle())
                     }
                 }
                 .padding()
                 .frame(maxWidth: .infinity)
-                .background((result ? Color.green : Color.red).opacity(0.1))
-                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .background((result ? YanTheme.berrySuccess : YanTheme.coralAlert).opacity(0.12))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             } else {
-                HStack(spacing: 12) {
+                HStack(spacing: 10) {
                     Button("提示字首") {
+                        YanHaptics.selection()
                         showHint = true
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(YanSecondaryButtonStyle())
+                    .fixedSize(horizontal: true, vertical: false)
 
                     Button("送出檢查") {
                         checkAnswer()
                     }
-                    .buttonStyle(.borderedProminent)
-                    .frame(maxWidth: .infinity)
+                    .buttonStyle(YanPrimaryButtonStyle())
                     .disabled(userInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
@@ -165,18 +174,19 @@ struct WriteModeView: View {
         VStack(spacing: 20) {
             Image(systemName: "pencil.and.outline")
                 .font(.system(size: 54))
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(YanTheme.brandRose)
             Text("拼寫練習完成！")
                 .font(.title.bold())
+                .foregroundStyle(YanTheme.ink)
             Text("答對 \(correctCount) / \(writableCards.count) 題")
                 .font(.title3)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(YanTheme.mutedInk)
             Button("再練一次") {
                 startRound()
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
+            .buttonStyle(YanPrimaryButtonStyle())
         }
+        .padding()
     }
 
     private func startRound() {
@@ -203,7 +213,12 @@ struct WriteModeView: View {
         let expected = writableCards[currentIndex].trimmedTerm
         let ok = QuizEngine.evaluateWrittenAnswer(userAnswer: userInput, expectedTerm: expected)
         submittedResult = ok
-        if ok { correctCount += 1 }
+        if ok {
+            YanHaptics.success()
+            correctCount += 1
+        } else {
+            YanHaptics.warning()
+        }
     }
 
     private func advance() {
@@ -225,6 +240,7 @@ struct WriteModeView: View {
                 )
             )
             try? modelContext.save()
+            WidgetSnapshotStore.refreshSnapshot(context: modelContext)
             isFinished = true
         }
     }

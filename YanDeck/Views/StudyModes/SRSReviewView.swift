@@ -34,7 +34,7 @@ struct SRSReviewView: View {
                     Button("重新檢查到期卡片") {
                         loadDueQueue()
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(YanSecondaryButtonStyle())
                 } else if currentIndex >= queue.count {
                     finishedView
                 } else {
@@ -44,23 +44,24 @@ struct SRSReviewView: View {
                         srsButtonsBar(for: queue[currentIndex])
                     } else {
                         Button("顯示答案") {
+                            YanHaptics.flip()
                             withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
                                 isFlipped = true
                             }
                         }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-                        .frame(maxWidth: .infinity)
+                        .buttonStyle(YanPrimaryButtonStyle())
                     }
                 }
             }
             .padding()
+            .background(YanTheme.canvasGradient.ignoresSafeArea())
             .navigationTitle(targetStudySet?.title ?? "今日間隔複習")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if showDismissButton {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("關閉") { dismiss() }
+                            .foregroundStyle(YanTheme.brandRose)
                     }
                 }
             }
@@ -75,14 +76,16 @@ struct SRSReviewView: View {
             HStack {
                 Text("剩餘 \(max(0, queue.count - currentIndex)) 張")
                     .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(YanTheme.ink)
                 Spacer()
                 if let title = queue[currentIndex].studySet?.title {
                     Text(title)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(YanTheme.mutedInk)
                 }
             }
             ProgressView(value: Double(currentIndex), total: Double(max(queue.count, 1)))
+                .tint(YanTheme.brandRose)
         }
     }
 
@@ -117,6 +120,7 @@ struct SRSReviewView: View {
         }
         .rotation3DEffect(.degrees(isFlipped ? 180 : 0), axis: (x: 0, y: 1, z: 0), perspective: 0.65)
         .onTapGesture {
+            YanHaptics.flip()
             withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
                 isFlipped.toggle()
             }
@@ -139,32 +143,32 @@ struct SRSReviewView: View {
         customAudioFile: String?
     ) -> some View {
         VStack(spacing: 14) {
-            HStack(spacing: 10) {
+            HStack(spacing: 6) {
                 Text(badge)
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(Color.accentColor.opacity(0.14))
-                    .foregroundStyle(Color.accentColor)
+                    .padding(.vertical, 5)
+                    .background(YanTheme.softSurface)
+                    .foregroundStyle(YanTheme.brandRose)
                     .clipShape(Capsule())
 
                 if !text.isEmpty {
-                    Button {
+                    YanHitIconButton {
                         SpeechService.shared.speak(text, languageCode: languageCode)
                     } label: {
-                        Image(systemName: "speaker.wave.2.circle.fill")
-                            .font(.title3)
-                            .foregroundStyle(Color.accentColor)
+                        Image(systemName: "speaker.wave.2.fill")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(YanTheme.brandRose)
                     }
                 }
 
                 if let customAudioFile {
-                    Button {
+                    YanHitIconButton {
                         AudioRecorderService.shared.play(fileName: customAudioFile)
                     } label: {
                         Image(systemName: "mic.circle.fill")
-                            .font(.title3)
-                            .foregroundStyle(.purple)
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(YanTheme.mauveAccent)
                     }
                 }
 
@@ -191,13 +195,14 @@ struct SRSReviewView: View {
             if !text.isEmpty {
                 Text(text)
                     .font(.title2.weight(.semibold))
+                    .foregroundStyle(YanTheme.ink)
                     .multilineTextAlignment(.center)
             }
 
             if let notes {
                 Text(notes)
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(YanTheme.mutedInk)
                     .multilineTextAlignment(.center)
             }
 
@@ -205,9 +210,10 @@ struct SRSReviewView: View {
         }
         .padding(22)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 22))
-        .shadow(color: .black.opacity(0.08), radius: 12, y: 5)
+        .background(YanTheme.cardSurface)
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22).stroke(YanTheme.border, lineWidth: 1))
+        .shadow(color: YanTheme.brandRose.opacity(0.08), radius: 14, y: 5)
     }
 
     private func srsButtonsBar(for card: Flashcard) -> some View {
@@ -220,25 +226,32 @@ struct SRSReviewView: View {
                     VStack(spacing: 3) {
                         Text(rating.title)
                             .font(.subheadline.weight(.bold))
+                            .lineLimit(1)
                         Text(SRSEngine.intervalLabel(for: rating, state: state))
                             .font(.caption2)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
+                    .frame(maxWidth: .infinity, minHeight: 50)
                     .background(color(for: rating).opacity(0.16))
                     .foregroundStyle(color(for: rating))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(color(for: rating).opacity(0.35), lineWidth: 1)
+                    )
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
+                .buttonStyle(.plain)
             }
         }
     }
 
     private func color(for rating: SRSRating) -> Color {
         switch rating {
-        case .again: return .red
-        case .hard: return .orange
-        case .good: return .green
-        case .easy: return .blue
+        case .again: return YanTheme.coralAlert
+        case .hard: return YanTheme.apricotWarm
+        case .good: return YanTheme.brandRose
+        case .easy: return YanTheme.mauveAccent
         }
     }
 
@@ -246,16 +259,18 @@ struct SRSReviewView: View {
         VStack(spacing: 18) {
             Image(systemName: "brain.head.profile")
                 .font(.system(size: 54))
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(YanTheme.brandRose)
             Text("今日間隔記憶已完成！")
                 .font(.title.bold())
+                .foregroundStyle(YanTheme.ink)
             Text("本次共複習 \(reviewedCount) 張卡片")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(YanTheme.mutedInk)
             Button("重新載入待複習") {
                 loadDueQueue()
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(YanPrimaryButtonStyle())
         }
+        .padding()
     }
 
     private func loadDueQueue() {
@@ -273,6 +288,7 @@ struct SRSReviewView: View {
     }
 
     private func submitRating(_ rating: SRSRating, for card: Flashcard) {
+        YanHaptics.selection()
         SRSEngine.apply(rating: rating, to: card)
         reviewedCount += 1
         if rating == .good || rating == .easy {
@@ -281,7 +297,6 @@ struct SRSReviewView: View {
         try? modelContext.save()
 
         if rating == .again {
-            // Re-queue once at the end of current session for immediate reinforcement
             queue.append(card)
         }
 

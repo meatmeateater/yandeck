@@ -31,11 +31,20 @@ struct OCRScannerSheet: View {
         NavigationStack {
             List {
                 Section("選擇或拍攝圖片") {
-                    HStack(spacing: 12) {
+                    HStack(spacing: 10) {
                         PhotosPicker(selection: $selectedPhoto, matching: .images) {
-                            Label("從相簿選擇", systemImage: "photo.on.rectangle")
+                            HStack(spacing: 6) {
+                                Image(systemName: "photo.on.rectangle")
+                                Text("相簿選圖")
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(YanTheme.brandRose)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.plain)
 
                         Button {
                             if CameraPickerView.isCameraAvailable {
@@ -44,10 +53,14 @@ struct OCRScannerSheet: View {
                                 showCameraUnavailable = true
                             }
                         } label: {
-                            Label("拍照掃描", systemImage: "camera")
+                            HStack(spacing: 6) {
+                                Image(systemName: "camera")
+                                Text("拍照掃描")
+                            }
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(YanSecondaryButtonStyle(fillsWidth: true))
                     }
+                    .padding(.vertical, 4)
 
                     if let scannedImage {
                         Image(uiImage: scannedImage)
@@ -58,24 +71,27 @@ struct OCRScannerSheet: View {
                             .clipShape(RoundedRectangle(cornerRadius: 10))
                     }
                 }
+                .listRowBackground(YanTheme.cardSurface)
 
                 if isScanning {
                     Section {
-                        HStack {
+                        HStack(spacing: 10) {
                             ProgressView()
                             Text("正在使用 Vision 離線辨識文字...")
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(YanTheme.mutedInk)
                         }
                     }
+                    .listRowBackground(YanTheme.cardSurface)
                 } else if !recognizedLines.isEmpty {
                     Section("辨識結果（點選欲使用的文字行）") {
                         ForEach(Array(recognizedLines.enumerated()), id: \.offset) { index, line in
                             HStack {
                                 Image(systemName: selectedLineIndices.contains(index) ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(selectedLineIndices.contains(index) ? Color.accentColor : .secondary)
+                                    .foregroundStyle(selectedLineIndices.contains(index) ? YanTheme.brandRose : YanTheme.mutedInk)
                                 Text(line)
                                     .font(.subheadline)
+                                    .foregroundStyle(YanTheme.ink)
                             }
                             .contentShape(Rectangle())
                             .onTapGesture {
@@ -87,6 +103,7 @@ struct OCRScannerSheet: View {
                             }
                         }
                     }
+                    .listRowBackground(YanTheme.cardSurface)
 
                     Section("套用動作") {
                         switch mode {
@@ -97,6 +114,7 @@ struct OCRScannerSheet: View {
                                     onApply(field, joined)
                                     dismiss()
                                 }
+                                .buttonStyle(YanSecondaryButtonStyle(fillsWidth: true))
                                 .disabled(joined.isEmpty)
                             }
                         case .batchCreate(let onCreateCards):
@@ -110,11 +128,14 @@ struct OCRScannerSheet: View {
                                     }
                                 }
                             }
+                            .buttonStyle(YanPrimaryButtonStyle())
                             .disabled(selectedText.isEmpty)
                         }
                     }
+                    .listRowBackground(YanTheme.cardSurface)
                 }
             }
+            .yanPageBackground()
             .navigationTitle("拍照掃描文字 (OCR)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -139,7 +160,7 @@ struct OCRScannerSheet: View {
             .alert("無法開啟相機", isPresented: $showCameraUnavailable) {
                 Button("好", role: .cancel) {}
             } message: {
-                Text("目前裝置或模擬器沒有實體相機，請改用「從相簿選擇」。")
+                Text("目前裝置或模擬器沒有實體相機，請改用「相簿選圖」。")
             }
             .alert("辨識失敗", isPresented: Binding(
                 get: { errorMessage != nil },

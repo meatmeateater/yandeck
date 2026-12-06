@@ -37,6 +37,7 @@ struct RootTabView: View {
                 }
                 .tag(3)
         }
+        .tint(YanTheme.brandRose)
         .onOpenURL { url in
             if url.scheme == "yandeck" {
                 selectedTab = 1

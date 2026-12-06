@@ -5,22 +5,23 @@ import UIKit
 enum StarterDeckSeeder {
     private static let seededKey = "yandeck.didSeedStarterDeck.v1"
     private static let upgradedVisualsKey = "yandeck.didUpgradeStarterVisuals.v2"
+    private static let upgradedPaletteKey = "yandeck.didUpgradePalette.v3"
 
     static func seedIfNeeded(context: ModelContext) {
         let alreadySeeded = UserDefaults.standard.bool(forKey: seededKey)
         let existingSets = (try? context.fetchCount(FetchDescriptor<StudySet>())) ?? 0
         guard !alreadySeeded && existingSets == 0 else { return }
 
-        let folder = Folder(name: "示範學習庫", colorHex: "#4463F2", iconName: "graduationcap.fill")
-        let tagStarter = Tag(name: "入門範例", colorHex: "#10B981")
-        let tagPhoto = Tag(name: "圖文遮罩", colorHex: "#8B5CF6")
+        let folder = Folder(name: "示範學習庫", colorHex: "#C85278", iconName: "graduationcap.fill")
+        let tagStarter = Tag(name: "入門範例", colorHex: "#8B5897")
+        let tagPhoto = Tag(name: "圖文遮罩", colorHex: "#C97A53")
         context.insert(folder)
         context.insert(tagStarter)
         context.insert(tagPhoto)
 
         let starterSet = StudySet(
             title: "生物細胞與高頻單字（示範組）",
-            summary: "內建照片與英文單字同框示範卡，支援翻書式左右滑動、3D 翻面與遮罩偷看。",
+            summary: "內建照片與英文單字同框示範卡，支援左滑下一張、右滑上一張與 3D 翻面。",
             frontLang: "en-US",
             backLang: "zh-TW",
             folder: folder,
@@ -51,7 +52,7 @@ enum StarterDeckSeeder {
             (
                 "Eukaryotic Cell Diagram",
                 "真核細胞構造圖：細胞核 (Nucleus)、粒線體 (Mitochondria)、高基氏體 (Golgi Apparatus)",
-                "點選卡片上的藍色遮罩即可偷看提示，翻到背面可揭曉完整標籤。",
+                "點選卡片上的玫瑰遮罩即可偷看提示，翻到背面可揭曉完整標籤。",
                 diagramFileName,
                 diagramOcclusions,
                 true
@@ -108,6 +109,7 @@ enum StarterDeckSeeder {
         try? context.save()
         UserDefaults.standard.set(true, forKey: seededKey)
         UserDefaults.standard.set(true, forKey: upgradedVisualsKey)
+        UserDefaults.standard.set(true, forKey: upgradedPaletteKey)
     }
 
     static func upgradeStarterVisualsIfNeeded(context: ModelContext) {
@@ -145,46 +147,89 @@ enum StarterDeckSeeder {
         UserDefaults.standard.set(true, forKey: upgradedVisualsKey)
     }
 
+    static func upgradePaletteIfNeeded(context: ModelContext) {
+        guard !UserDefaults.standard.bool(forKey: upgradedPaletteKey) else { return }
+
+        let folders = (try? context.fetch(FetchDescriptor<Folder>())) ?? []
+        for folder in folders where folder.colorHex == "#4463F2" {
+            folder.colorHex = "#C85278"
+        }
+
+        let tags = (try? context.fetch(FetchDescriptor<Tag>())) ?? []
+        for tag in tags {
+            if tag.colorHex == "#10B981" {
+                tag.colorHex = "#8B5897"
+            } else if tag.colorHex == "#4463F2" {
+                tag.colorHex = "#C85278"
+            } else if tag.colorHex == "#8B5CF6" {
+                tag.colorHex = "#C97A53"
+            }
+        }
+
+        let cards = (try? context.fetch(FetchDescriptor<Flashcard>())) ?? []
+        for card in cards {
+            switch card.term.trimmingCharacters(in: .whitespacesAndNewlines) {
+            case "Eukaryotic Cell Diagram":
+                if let newFile = try? MediaStore.shared.saveImage(renderSampleCellDiagram()) {
+                    MediaStore.shared.deleteMedia(fileName: card.frontImageFile)
+                    card.frontImageFile = newFile
+                }
+            case "Photosynthesis":
+                if let newFile = try? MediaStore.shared.saveImage(renderPhotosynthesisCardImage()) {
+                    MediaStore.shared.deleteMedia(fileName: card.frontImageFile)
+                    card.frontImageFile = newFile
+                }
+            default:
+                break
+            }
+        }
+
+        try? context.save()
+        UserDefaults.standard.set(true, forKey: upgradedPaletteKey)
+    }
+
     private static func renderSampleCellDiagram() -> UIImage {
         let size = CGSize(width: 800, height: 520)
         let renderer = UIGraphicsImageRenderer(size: size)
         return renderer.image { ctx in
             let cg = ctx.cgContext
-            UIColor.systemGroupedBackground.setFill()
+            UIColor(hex: "#FDF1F5").setFill()
             cg.fill(CGRect(origin: .zero, size: size))
 
-            UIColor.systemTeal.withAlphaComponent(0.18).setFill()
-            UIColor.systemTeal.setStroke()
+            let membraneFill = UIColor(hex: "#F5E1E9")
+            let membraneStroke = UIColor(hex: "#C85278")
+            membraneFill.setFill()
+            membraneStroke.setStroke()
             let cellRect = CGRect(x: 60, y: 40, width: 680, height: 440)
             let cellPath = UIBezierPath(roundedRect: cellRect, cornerRadius: 120)
             cellPath.fill()
             cellPath.lineWidth = 6
             cellPath.stroke()
 
-            UIColor.systemIndigo.withAlphaComponent(0.3).setFill()
-            UIColor.systemIndigo.setStroke()
+            UIColor(hex: "#8B5897").withAlphaComponent(0.24).setFill()
+            UIColor(hex: "#8B5897").setStroke()
             let nucleus = UIBezierPath(ovalIn: CGRect(x: 290, y: 120, width: 220, height: 150))
             nucleus.fill()
             nucleus.lineWidth = 4
             nucleus.stroke()
 
-            UIColor.systemOrange.withAlphaComponent(0.35).setFill()
-            UIColor.systemOrange.setStroke()
+            UIColor(hex: "#C97A53").withAlphaComponent(0.28).setFill()
+            UIColor(hex: "#C97A53").setStroke()
             let mito = UIBezierPath(roundedRect: CGRect(x: 110, y: 295, width: 240, height: 75), cornerRadius: 36)
             mito.fill()
             mito.lineWidth = 4
             mito.stroke()
 
-            UIColor.systemPurple.withAlphaComponent(0.35).setFill()
-            UIColor.systemPurple.setStroke()
+            UIColor(hex: "#A63D63").withAlphaComponent(0.25).setFill()
+            UIColor(hex: "#A63D63").setStroke()
             let golgi = UIBezierPath(roundedRect: CGRect(x: 450, y: 305, width: 240, height: 75), cornerRadius: 30)
             golgi.fill()
             golgi.lineWidth = 4
             golgi.stroke()
 
             let attrs: [NSAttributedString.Key: Any] = [
-                .font: UIFont.boldSystemFont(ofSize: 28),
-                .foregroundColor: UIColor.label
+                .font: UIFont.boldSystemFont(ofSize: 27),
+                .foregroundColor: UIColor(hex: "#2E1B24")
             ]
             let drawCentered: (String, CGRect) -> Void = { text, rect in
                 let str = NSString(string: text)
@@ -204,12 +249,12 @@ enum StarterDeckSeeder {
         let renderer = UIGraphicsImageRenderer(size: size)
         return renderer.image { ctx in
             let cg = ctx.cgContext
-            UIColor.systemOrange.withAlphaComponent(0.12).setFill()
+            UIColor(hex: "#FDF1F5").setFill()
             cg.fill(CGRect(origin: .zero, size: size))
 
             let outer = UIBezierPath(roundedRect: CGRect(x: 110, y: 95, width: 500, height: 230), cornerRadius: 115)
-            UIColor.systemOrange.withAlphaComponent(0.28).setFill()
-            UIColor.systemOrange.setStroke()
+            UIColor(hex: "#C97A53").withAlphaComponent(0.24).setFill()
+            UIColor(hex: "#C97A53").setStroke()
             outer.lineWidth = 8
             outer.fill()
             outer.stroke()
@@ -220,14 +265,14 @@ enum StarterDeckSeeder {
             cristae.addCurve(to: CGPoint(x: 360, y: 260), controlPoint1: CGPoint(x: 290, y: 110), controlPoint2: CGPoint(x: 325, y: 295))
             cristae.addCurve(to: CGPoint(x: 460, y: 165), controlPoint1: CGPoint(x: 395, y: 140), controlPoint2: CGPoint(x: 430, y: 265))
             cristae.addCurve(to: CGPoint(x: 550, y: 210), controlPoint1: CGPoint(x: 490, y: 120), controlPoint2: CGPoint(x: 525, y: 250))
-            UIColor.systemRed.setStroke()
+            UIColor(hex: "#A63D63").setStroke()
             cristae.lineWidth = 7
             cristae.stroke()
 
             let badge = NSString(string: "ATP Powerhouse")
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: UIFont.systemFont(ofSize: 28, weight: .bold),
-                .foregroundColor: UIColor.systemOrange
+                .foregroundColor: UIColor(hex: "#A63D63")
             ]
             let s = badge.size(withAttributes: attrs)
             badge.draw(at: CGPoint(x: (size.width - s.width) / 2, y: 348), withAttributes: attrs)
@@ -239,33 +284,31 @@ enum StarterDeckSeeder {
         let renderer = UIGraphicsImageRenderer(size: size)
         return renderer.image { ctx in
             let cg = ctx.cgContext
-            UIColor.systemGreen.withAlphaComponent(0.10).setFill()
+            UIColor(hex: "#FDF1F5").setFill()
             cg.fill(CGRect(origin: .zero, size: size))
 
-            // Sun
             let sun = UIBezierPath(ovalIn: CGRect(x: 90, y: 65, width: 110, height: 110))
-            UIColor.systemYellow.withAlphaComponent(0.85).setFill()
+            UIColor(hex: "#C4913A").withAlphaComponent(0.85).setFill()
             sun.fill()
 
-            // Leaf
             let leaf = UIBezierPath()
             leaf.move(to: CGPoint(x: 250, y: 310))
             leaf.addQuadCurve(to: CGPoint(x: 580, y: 130), controlPoint: CGPoint(x: 320, y: 80))
             leaf.addQuadCurve(to: CGPoint(x: 250, y: 310), controlPoint: CGPoint(x: 520, y: 330))
-            UIColor.systemGreen.withAlphaComponent(0.75).setFill()
+            UIColor(hex: "#8B5897").withAlphaComponent(0.65).setFill()
             leaf.fill()
 
             let vein = UIBezierPath()
             vein.move(to: CGPoint(x: 250, y: 310))
             vein.addLine(to: CGPoint(x: 540, y: 155))
-            UIColor.white.withAlphaComponent(0.8).setStroke()
+            UIColor.white.withAlphaComponent(0.85).setStroke()
             vein.lineWidth = 5
             vein.stroke()
 
-            let label = NSString(string: "Light + CO₂ → Glucose + O₂")
+            let label = NSString(string: "Light + CO₂ → Energy")
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: UIFont.systemFont(ofSize: 26, weight: .semibold),
-                .foregroundColor: UIColor.systemGreen
+                .foregroundColor: UIColor(hex: "#8B5897")
             ]
             let s = label.size(withAttributes: attrs)
             label.draw(at: CGPoint(x: (size.width - s.width) / 2, y: 350), withAttributes: attrs)
@@ -277,7 +320,7 @@ enum StarterDeckSeeder {
         let renderer = UIGraphicsImageRenderer(size: size)
         return renderer.image { ctx in
             let cg = ctx.cgContext
-            UIColor.systemPink.withAlphaComponent(0.10).setFill()
+            UIColor(hex: "#FDF1F5").setFill()
             cg.fill(CGRect(origin: .zero, size: size))
 
             let centers: [CGPoint] = [
@@ -287,7 +330,7 @@ enum StarterDeckSeeder {
                 CGPoint(x: 320, y: 260),
                 CGPoint(x: 210, y: 280)
             ]
-            UIColor.systemPink.withAlphaComponent(0.55).setFill()
+            UIColor(hex: "#C85278").withAlphaComponent(0.55).setFill()
             for pt in centers {
                 let petal = UIBezierPath(ovalIn: CGRect(x: pt.x - 36, y: pt.y - 20, width: 72, height: 40))
                 petal.fill()
@@ -296,7 +339,7 @@ enum StarterDeckSeeder {
             let caption = NSString(string: "Sakura · Brief Moment")
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: UIFont.systemFont(ofSize: 26, weight: .semibold),
-                .foregroundColor: UIColor.systemPink
+                .foregroundColor: UIColor(hex: "#C85278")
             ]
             let s = caption.size(withAttributes: attrs)
             caption.draw(at: CGPoint(x: (size.width - s.width) / 2, y: 345), withAttributes: attrs)

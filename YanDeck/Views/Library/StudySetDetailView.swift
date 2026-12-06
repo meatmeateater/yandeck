@@ -41,6 +41,7 @@ struct StudySetDetailView: View {
             modesBentoSection
             cardsSection
         }
+        .yanPageBackground()
         .environment(\.editMode, .constant(isReordering ? .active : .inactive))
         .navigationTitle(studySet.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -192,24 +193,26 @@ struct StudySetDetailView: View {
                 if !studySet.summary.isEmpty {
                     Text(studySet.summary)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(YanTheme.mutedInk)
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 12) {
                         Label("\(studySet.cards.count) 張卡片", systemImage: "rectangle.stack")
+                            .foregroundStyle(YanTheme.ink)
                         Label("已熟記 \(studySet.masteredCount)", systemImage: "checkmark.seal.fill")
-                            .foregroundStyle(.green)
+                            .foregroundStyle(YanTheme.berrySuccess)
                         if let folder = studySet.folder {
                             Label(folder.name, systemImage: folder.iconName)
                                 .foregroundStyle(Color(hex: folder.colorHex))
+                                .lineLimit(1)
                         }
                     }
                     .font(.caption.weight(.medium))
 
                     if !studySet.cards.isEmpty {
                         ProgressView(value: progress)
-                            .tint(.green)
+                            .tint(YanTheme.berrySuccess)
                     }
                 }
 
@@ -236,16 +239,17 @@ struct StudySetDetailView: View {
                     YanHaptics.selection()
                     activeStudyMode = .flashcards
                 } label: {
-                    Label("開始經典翻卡（圖文同框 · 翻書滑動）", systemImage: "book.pages.fill")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .frame(minHeight: 46)
+                    HStack(spacing: 8) {
+                        Image(systemName: "book.pages.fill")
+                        Text("開始經典翻卡")
+                    }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(YanPrimaryButtonStyle())
                 .disabled(activeCards.isEmpty)
             }
             .padding(.vertical, 4)
         }
+        .listRowBackground(YanTheme.cardSurface)
     }
 
     private var modesBentoSection: some View {
@@ -255,7 +259,7 @@ struct StudySetDetailView: View {
                     title: "間隔記憶",
                     subtitle: "到期 \(studySet.dueCards().count) 張",
                     icon: "brain.head.profile",
-                    color: .purple,
+                    color: YanTheme.mauveAccent,
                     disabled: studySet.cards.isEmpty
                 ) {
                     activeStudyMode = .srs
@@ -265,7 +269,7 @@ struct StudySetDetailView: View {
                     title: "選擇題",
                     subtitle: activeCards.count < 2 ? "需 ≥ 2 張卡" : "圖文四選一",
                     icon: "checklist",
-                    color: .blue,
+                    color: YanTheme.lavenderSlate,
                     disabled: activeCards.count < 2
                 ) {
                     activeStudyMode = .learn
@@ -275,7 +279,7 @@ struct StudySetDetailView: View {
                     title: "拼寫輸入",
                     subtitle: writableCardsCount == 0 ? "需含文字卡" : "打字拼寫練習",
                     icon: "keyboard",
-                    color: .teal,
+                    color: YanTheme.berrySuccess,
                     disabled: writableCardsCount == 0
                 ) {
                     activeStudyMode = .write
@@ -287,7 +291,7 @@ struct StudySetDetailView: View {
                         ? "需 ≥ 2 張卡"
                         : (studySet.bestMatchTime.map { String(format: "最佳 %.1f 秒", $0) } ?? "限時圖文配對"),
                     icon: "square.grid.2x2.fill",
-                    color: .orange,
+                    color: YanTheme.apricotWarm,
                     disabled: activeCards.count < 2
                 ) {
                     activeStudyMode = .match
@@ -297,7 +301,7 @@ struct StudySetDetailView: View {
                     title: "綜合小考",
                     subtitle: "混合測驗批改",
                     icon: "doc.text.magnifyingglass",
-                    color: .green,
+                    color: YanTheme.champagneGold,
                     disabled: activeCards.isEmpty
                 ) {
                     activeStudyMode = .test
@@ -305,9 +309,9 @@ struct StudySetDetailView: View {
 
                 bentoModeCard(
                     title: "經典翻卡",
-                    subtitle: "翻書式左右切換",
+                    subtitle: "左滑下張 · 右滑上張",
                     icon: "rectangle.portrait.on.rectangle.portrait.angled.fill",
-                    color: Color.accentColor,
+                    color: YanTheme.brandRose,
                     disabled: activeCards.isEmpty
                 ) {
                     activeStudyMode = .flashcards
@@ -337,57 +341,60 @@ struct StudySetDetailView: View {
                         .font(.body.weight(.semibold))
                         .foregroundStyle(.white)
                         .frame(width: 34, height: 34)
-                        .background(disabled ? Color.gray.opacity(0.4) : color)
+                        .background(disabled ? YanTheme.mutedInk.opacity(0.35) : color)
                         .clipShape(RoundedRectangle(cornerRadius: 9))
                     Spacer()
                     Image(systemName: "chevron.right")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(YanTheme.mutedInk)
                 }
 
                 Text(title)
                     .font(.subheadline.weight(.bold))
-                    .foregroundStyle(disabled ? .secondary : .primary)
+                    .foregroundStyle(disabled ? YanTheme.mutedInk : YanTheme.ink)
+                    .lineLimit(1)
 
                 Text(subtitle)
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(YanTheme.mutedInk)
                     .lineLimit(1)
             }
             .padding(12)
             .frame(maxWidth: .infinity, minHeight: 96, alignment: .leading)
-            .background(Color(.secondarySystemGroupedBackground))
-            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .background(YanTheme.cardSurface)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 16)
-                    .stroke(Color.primary.opacity(0.05), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(YanTheme.border, lineWidth: 1)
             )
         }
         .buttonStyle(.plain)
         .disabled(disabled)
-        .opacity(disabled ? 0.6 : 1)
+        .opacity(disabled ? 0.65 : 1)
     }
 
     private var cardsSection: some View {
         Section {
             if activeCards.isEmpty {
-                VStack(spacing: 10) {
+                VStack(spacing: 12) {
                     Text(starredOnly ? "沒有標記星號的卡片" : "還沒有任何單字卡")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(YanTheme.mutedInk)
                     Button("新增第一張單字卡") {
                         showNewCardSheet = true
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(YanPrimaryButtonStyle())
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 16)
+                .listRowBackground(YanTheme.cardSurface)
             } else {
                 ForEach(activeCards) { card in
                     cardRow(card)
                 }
                 .onMove(perform: starredOnly ? nil : moveCards)
                 .onDelete(perform: deleteCards)
+                .listRowBackground(YanTheme.cardSurface)
             }
         } header: {
             HStack {
@@ -422,10 +429,11 @@ struct StudySetDetailView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(card.term.isEmpty ? "（圖片卡片）" : card.term)
                     .font(.headline)
+                    .foregroundStyle(YanTheme.ink)
                     .lineLimit(2)
                 Text(card.definition.isEmpty ? "（圖片答案）" : card.definition)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(YanTheme.mutedInk)
                     .lineLimit(2)
 
                 HStack(spacing: 8) {
@@ -433,14 +441,14 @@ struct StudySetDetailView: View {
                         .font(.caption2.weight(.medium))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(masteryColor(card.mastery).opacity(0.15))
+                        .background(masteryColor(card.mastery).opacity(0.16))
                         .foregroundStyle(masteryColor(card.mastery))
                         .clipShape(Capsule())
 
                     if card.hasAnyImage {
                         Label("照片", systemImage: "photo")
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(YanTheme.mutedInk)
                     }
                 }
             }
@@ -454,7 +462,7 @@ struct StudySetDetailView: View {
                 } label: {
                     Image(systemName: "speaker.wave.2")
                         .font(.subheadline)
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(YanTheme.brandRose)
                 }
                 .accessibilityLabel("朗讀單字")
             }
@@ -465,7 +473,7 @@ struct StudySetDetailView: View {
                 try? modelContext.save()
             } label: {
                 Image(systemName: card.isStarred ? "star.fill" : "star")
-                    .foregroundStyle(card.isStarred ? .yellow : .secondary)
+                    .foregroundStyle(card.isStarred ? YanTheme.champagneGold : YanTheme.mutedInk)
             }
             .accessibilityLabel(card.isStarred ? "取消星號" : "加入星號")
         }
@@ -477,9 +485,9 @@ struct StudySetDetailView: View {
 
     private func masteryColor(_ mastery: MasteryLevel) -> Color {
         switch mastery {
-        case .unlearned: return .secondary
-        case .learning: return .orange
-        case .mastered: return .green
+        case .unlearned: return YanTheme.mutedInk
+        case .learning: return YanTheme.apricotWarm
+        case .mastered: return YanTheme.berrySuccess
         }
     }
 

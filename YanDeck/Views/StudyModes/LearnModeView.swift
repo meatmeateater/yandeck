@@ -36,18 +36,18 @@ struct LearnModeView: View {
                         Button(currentIndex + 1 < questions.count ? "下一題" : "查看結果") {
                             advance()
                         }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-                        .frame(maxWidth: .infinity)
+                        .buttonStyle(YanPrimaryButtonStyle())
                     }
                 }
             }
             .padding()
+            .background(YanTheme.canvasGradient.ignoresSafeArea())
             .navigationTitle("選擇題模式")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("結束") { dismiss() }
+                        .foregroundStyle(YanTheme.brandRose)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Picker("方向", selection: $direction) {
@@ -71,12 +71,14 @@ struct LearnModeView: View {
             HStack {
                 Text("第 \(currentIndex + 1) / \(questions.count) 題")
                     .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(YanTheme.ink)
                 Spacer()
                 Text("答對 \(correctCount)")
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.green)
+                    .foregroundStyle(YanTheme.berrySuccess)
             }
             ProgressView(value: Double(currentIndex), total: Double(max(questions.count, 1)))
+                .tint(YanTheme.brandRose)
         }
     }
 
@@ -89,28 +91,30 @@ struct LearnModeView: View {
                     .resizable()
                     .scaledToFit()
                     .frame(maxHeight: 160)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             if !q.promptText.isEmpty {
                 HStack(spacing: 8) {
                     Text(q.promptText)
                         .font(.title2.weight(.bold))
+                        .foregroundStyle(YanTheme.ink)
                         .multilineTextAlignment(.center)
-                    Button {
+                    YanHitIconButton {
                         let lang = direction == .frontToBack ? studySet.frontLang : studySet.backLang
                         SpeechService.shared.speak(q.promptText, languageCode: lang)
                     } label: {
                         Image(systemName: "speaker.wave.2.circle.fill")
                             .font(.title3)
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(YanTheme.brandRose)
                     }
                 }
             }
         }
         .padding(20)
         .frame(maxWidth: .infinity)
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .background(YanTheme.cardSurface)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(YanTheme.border, lineWidth: 1))
     }
 
     private var optionsListView: some View {
@@ -130,25 +134,27 @@ struct LearnModeView: View {
         let isCorrect = option.id == question.correctOptionID
 
         let bgColor: Color = {
-            guard isAnswered else { return Color(.secondarySystemGroupedBackground) }
-            if isCorrect { return Color.green.opacity(0.18) }
-            if isSelected { return Color.red.opacity(0.18) }
-            return Color(.secondarySystemGroupedBackground)
+            guard isAnswered else { return YanTheme.cardSurface }
+            if isCorrect { return YanTheme.berrySuccess.opacity(0.16) }
+            if isSelected { return YanTheme.coralAlert.opacity(0.16) }
+            return YanTheme.cardSurface
         }()
 
         let borderColor: Color = {
-            guard isAnswered else { return Color.secondary.opacity(0.2) }
-            if isCorrect { return .green }
-            if isSelected { return .red }
-            return Color.secondary.opacity(0.2)
+            guard isAnswered else { return YanTheme.border }
+            if isCorrect { return YanTheme.berrySuccess }
+            if isSelected { return YanTheme.coralAlert }
+            return YanTheme.border
         }()
 
         return Button {
             guard selectedOptionID == nil else { return }
             selectedOptionID = option.id
             if isCorrect {
+                YanHaptics.success()
                 correctCount += 1
             } else {
+                YanHaptics.warning()
                 wrongCardIDs.insert(question.cardID)
             }
         } label: {
@@ -163,25 +169,25 @@ struct LearnModeView: View {
                 }
                 Text(option.text.isEmpty ? "（圖片選項）" : option.text)
                     .font(.body.weight(.medium))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(YanTheme.ink)
                     .multilineTextAlignment(.leading)
                 Spacer()
                 if isAnswered && isCorrect {
                     Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
+                        .foregroundStyle(YanTheme.berrySuccess)
                 } else if isAnswered && isSelected && !isCorrect {
                     Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.red)
+                        .foregroundStyle(YanTheme.coralAlert)
                 }
             }
             .padding(14)
             .frame(maxWidth: .infinity)
             .background(bgColor)
             .overlay(
-                RoundedRectangle(cornerRadius: 14)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .stroke(borderColor, lineWidth: 1.5)
             )
-            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.plain)
     }
@@ -190,18 +196,18 @@ struct LearnModeView: View {
         VStack(spacing: 20) {
             Image(systemName: "checkmark.seal.fill")
                 .font(.system(size: 54))
-                .foregroundStyle(.green)
+                .foregroundStyle(YanTheme.berrySuccess)
             Text("選擇題完成！")
                 .font(.title.bold())
+                .foregroundStyle(YanTheme.ink)
             Text("答對 \(correctCount) / \(questions.count) 題")
                 .font(.title3)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(YanTheme.mutedInk)
 
             Button("重新測驗全部") {
                 startRound(with: cards)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
+            .buttonStyle(YanPrimaryButtonStyle())
 
             if !wrongCardIDs.isEmpty {
                 let missedCards = cards.filter { wrongCardIDs.contains($0.id) }
@@ -209,10 +215,11 @@ struct LearnModeView: View {
                     Button("只複習錯題（\(missedCards.count) 張）") {
                         startRound(with: missedCards)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(YanSecondaryButtonStyle(fillsWidth: true))
                 }
             }
         }
+        .padding()
     }
 
     private func startRound(with sourceCards: [Flashcard]) {
@@ -242,6 +249,7 @@ struct LearnModeView: View {
                 )
             )
             try? modelContext.save()
+            WidgetSnapshotStore.refreshSnapshot(context: modelContext)
             isFinished = true
         }
     }

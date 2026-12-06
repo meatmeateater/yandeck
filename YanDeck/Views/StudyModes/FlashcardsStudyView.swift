@@ -44,7 +44,7 @@ struct FlashcardsStudyView: View {
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 12)
-            .background(Color(.systemGroupedBackground))
+            .background(YanTheme.canvasGradient.ignoresSafeArea())
             .navigationTitle(studySet.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -53,6 +53,7 @@ struct FlashcardsStudyView: View {
                         stopAudio()
                         dismiss()
                     }
+                    .foregroundStyle(YanTheme.brandRose)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     HStack(spacing: 4) {
@@ -60,7 +61,7 @@ struct FlashcardsStudyView: View {
                             toggleShuffle()
                         } label: {
                             Image(systemName: isShuffled ? "shuffle.circle.fill" : "shuffle")
-                                .foregroundStyle(isShuffled ? Color.accentColor : .primary)
+                                .foregroundStyle(isShuffled ? YanTheme.brandRose : YanTheme.ink)
                         }
                         .accessibilityLabel("隨機洗牌")
 
@@ -71,6 +72,7 @@ struct FlashcardsStudyView: View {
                             }
                         } label: {
                             Image(systemName: "ellipsis.circle")
+                                .foregroundStyle(YanTheme.ink)
                                 .frame(minWidth: 44, minHeight: 44)
                         }
                     }
@@ -90,34 +92,33 @@ struct FlashcardsStudyView: View {
             HStack {
                 Text("第 \(currentIndex + 1) / \(deck.count) 頁")
                     .font(.subheadline.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(YanTheme.ink)
 
                 Spacer()
 
                 Text("已熟記 \(masteredInDeckCount) / \(deck.count)")
                     .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(YanTheme.mutedInk)
             }
 
             ProgressView(value: Double(currentIndex + 1), total: Double(max(deck.count, 1)))
-                .tint(Color.accentColor)
+                .tint(YanTheme.brandRose)
         }
     }
 
     private var cardDeckArea: some View {
         let card = deck[currentIndex]
         let backImage = card.backImageFile ?? (card.occlusions.isEmpty ? nil : card.frontImageFile)
-        let turnAngle = Double(max(min(dragOffset.width / 11.0, 26), -26))
-        let pageFade = max(0.78, 1.0 - abs(Double(dragOffset.width)) / 900.0)
+        let turnAngle = Double(max(min(dragOffset.width / 11.0, 24), -24))
+        let pageFade = max(0.80, 1.0 - abs(Double(dragOffset.width)) / 920.0)
 
         return ZStack {
-            // Subtle physical page stack depth underneath
             if currentIndex + 1 < deck.count {
-                RoundedRectangle(cornerRadius: 24)
-                    .fill(Color(.secondarySystemGroupedBackground).opacity(0.65))
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .fill(YanTheme.cardSurface.opacity(0.68))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 24)
-                            .stroke(Color.primary.opacity(0.05), lineWidth: 1)
+                        RoundedRectangle(cornerRadius: 24, style: .continuous)
+                            .stroke(YanTheme.border, lineWidth: 1)
                     )
                     .scaleEffect(0.96)
                     .offset(y: 10)
@@ -158,7 +159,6 @@ struct FlashcardsStudyView: View {
                 axis: (x: 0, y: 1, z: 0),
                 perspective: 0.65
             )
-            // Book-turning glide & subtle hinge angle
             .offset(x: dragOffset.width)
             .rotation3DEffect(
                 .degrees(turnAngle),
@@ -171,8 +171,8 @@ struct FlashcardsStudyView: View {
                 DragGesture(minimumDistance: 16)
                     .onChanged { value in
                         guard !isAnimatingTurn else { return }
-                        if value.translation.width < 0 && currentIndex == 0 {
-                            // Physical book cover resistance on first page
+                        if value.translation.width > 0 && currentIndex == 0 {
+                            // Physical book cover resistance when swiping right at the first page
                             dragOffset = CGSize(width: value.translation.width * 0.22, height: 0)
                         } else {
                             dragOffset = CGSize(width: value.translation.width, height: 0)
@@ -183,9 +183,10 @@ struct FlashcardsStudyView: View {
                         let dx = value.translation.width
                         let predicted = value.predictedEndTranslation.width
 
-                        if dx > 60 || predicted > 110 {
+                        // Left swipe -> Next card; Right swipe -> Previous card
+                        if dx < -55 || predicted < -105 {
                             turnPage(forward: true)
-                        } else if (dx < -60 || predicted < -110) && currentIndex > 0 {
+                        } else if (dx > 55 || predicted > 105) && currentIndex > 0 {
                             turnPage(forward: false)
                         } else {
                             withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
@@ -217,14 +218,13 @@ struct FlashcardsStudyView: View {
         let hasText = !text.isEmpty
 
         return VStack(spacing: 12) {
-            // Top minimal action bar with HIG 44x44pt hit targets
             HStack(spacing: 4) {
                 Text(badge)
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(Color.accentColor.opacity(0.12))
-                    .foregroundStyle(Color.accentColor)
+                    .background(YanTheme.softSurface)
+                    .foregroundStyle(YanTheme.brandRose)
                     .clipShape(Capsule())
 
                 if hasText {
@@ -234,7 +234,7 @@ struct FlashcardsStudyView: View {
                     } label: {
                         Image(systemName: speechService.isSpeaking ? "speaker.wave.3.fill" : "speaker.wave.2.fill")
                             .font(.body.weight(.semibold))
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(YanTheme.brandRose)
                             .symbolEffect(.pulse, isActive: speechService.isSpeaking)
                     }
                     .accessibilityLabel("語音朗讀")
@@ -247,7 +247,7 @@ struct FlashcardsStudyView: View {
                     } label: {
                         Image(systemName: audioService.isPlaying ? "stop.circle.fill" : "mic.circle.fill")
                             .font(.body.weight(.semibold))
-                            .foregroundStyle(.purple)
+                            .foregroundStyle(YanTheme.mauveAccent)
                     }
                     .accessibilityLabel("播放自訂錄音")
                 }
@@ -260,14 +260,13 @@ struct FlashcardsStudyView: View {
                 } label: {
                     Image(systemName: isStarred ? "star.fill" : "star")
                         .font(.title3)
-                        .foregroundStyle(isStarred ? .yellow : .secondary)
+                        .foregroundStyle(isStarred ? YanTheme.champagneGold : YanTheme.mutedInk)
                 }
                 .accessibilityLabel(isStarred ? "取消星號" : "加入星號")
             }
 
             Spacer(minLength: 4)
 
-            // Unified Simultaneous Image + Word Stage
             if let imageFile, let uiImage = MediaStore.shared.loadImage(fileName: imageFile) {
                 Group {
                     if !occlusions.isEmpty {
@@ -281,10 +280,10 @@ struct FlashcardsStudyView: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
-                .clipShape(RoundedRectangle(cornerRadius: 16))
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 16)
-                        .stroke(Color.primary.opacity(0.06), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(YanTheme.border, lineWidth: 1)
                 )
             }
 
@@ -299,26 +298,26 @@ struct FlashcardsStudyView: View {
             } else if let notes {
                 Text(notes)
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(YanTheme.mutedInk)
                     .multilineTextAlignment(.center)
             }
 
             Spacer(minLength: 4)
 
-            Text(occlusions.isEmpty ? "點按翻面 · 右滑下一張 · 左滑上一張" : "點按遮罩偷看 · 右滑下一張 · 左滑上一張")
+            Text(occlusions.isEmpty ? "點按翻面 · 左滑下一張 · 右滑上一張" : "點按遮罩偷看 · 左滑下一張 · 右滑上一張")
                 .font(.caption2)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(YanTheme.mutedInk.opacity(0.8))
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 24))
+        .background(YanTheme.cardSurface)
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 24)
-                .stroke(Color.primary.opacity(0.06), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .stroke(YanTheme.border, lineWidth: 1)
         )
-        .shadow(color: .black.opacity(0.07), radius: 14, y: 6)
+        .shadow(color: YanTheme.brandRose.opacity(0.08), radius: 16, y: 6)
     }
 
     @ViewBuilder
@@ -331,13 +330,13 @@ struct FlashcardsStudyView: View {
                     : .title3.weight(.semibold)
                 )
                 .multilineTextAlignment(.center)
-                .foregroundStyle(.primary)
+                .foregroundStyle(YanTheme.ink)
                 .frame(maxWidth: .infinity)
 
             if let notes {
                 Text(notes)
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(YanTheme.mutedInk)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 6)
             }
@@ -349,37 +348,33 @@ struct FlashcardsStudyView: View {
         let activeCard = deck[currentIndex]
         let isMastered = activeCard.mastery == .mastered
 
-        return HStack(spacing: 12) {
+        return HStack(spacing: 10) {
             Button {
                 turnPage(forward: false)
             } label: {
-                Label("上一張", systemImage: "chevron.left")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(minHeight: 44)
-                    .padding(.horizontal, 12)
-                    .background(Color(.secondarySystemGroupedBackground))
-                    .clipShape(Capsule())
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.left")
+                    Text("上一張")
+                }
             }
+            .buttonStyle(YanPagePillButtonStyle())
             .disabled(currentIndex == 0 || isAnimatingTurn)
-            .opacity(currentIndex == 0 ? 0.35 : 1)
 
-            Spacer()
+            Spacer(minLength: 4)
 
             Button {
                 YanHaptics.selection()
                 activeCard.mastery = isMastered ? .learning : .mastered
                 try? modelContext.save()
             } label: {
-                Label(isMastered ? "已熟記" : "標記熟記", systemImage: isMastered ? "checkmark.circle.fill" : "circle")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(minHeight: 44)
-                    .padding(.horizontal, 16)
-                    .background(isMastered ? Color.green.opacity(0.16) : Color(.secondarySystemGroupedBackground))
-                    .foregroundStyle(isMastered ? .green : .secondary)
-                    .clipShape(Capsule())
+                HStack(spacing: 6) {
+                    Image(systemName: isMastered ? "checkmark.circle.fill" : "circle")
+                    Text(isMastered ? "已熟記" : "標記熟記")
+                }
             }
+            .buttonStyle(YanPagePillButtonStyle(isHighlighted: isMastered, highlightColor: YanTheme.berrySuccess))
 
-            Spacer()
+            Spacer(minLength: 4)
 
             Button {
                 turnPage(forward: true)
@@ -388,13 +383,8 @@ struct FlashcardsStudyView: View {
                     Text(currentIndex + 1 < deck.count ? "下一張" : "完成")
                     Image(systemName: "chevron.right")
                 }
-                .font(.subheadline.weight(.semibold))
-                .frame(minHeight: 44)
-                .padding(.horizontal, 14)
-                .background(Color.accentColor.opacity(0.14))
-                .foregroundStyle(Color.accentColor)
-                .clipShape(Capsule())
             }
+            .buttonStyle(YanPagePillButtonStyle(isHighlighted: true, highlightColor: YanTheme.brandRose))
             .disabled(isAnimatingTurn)
         }
         .padding(.top, 4)
@@ -404,39 +394,40 @@ struct FlashcardsStudyView: View {
         VStack(spacing: 20) {
             Image(systemName: "book.pages.fill")
                 .font(.system(size: 54))
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(YanTheme.brandRose)
 
             Text("本輪翻卡完成！")
                 .font(.title.bold())
+                .foregroundStyle(YanTheme.ink)
 
             HStack(spacing: 24) {
                 VStack(spacing: 4) {
                     Text("\(deck.count)")
                         .font(.title2.bold())
+                        .foregroundStyle(YanTheme.ink)
                     Text("已瀏覽")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(YanTheme.mutedInk)
                 }
                 VStack(spacing: 4) {
                     Text("\(masteredInDeckCount)")
                         .font(.title2.bold())
-                        .foregroundStyle(.green)
+                        .foregroundStyle(YanTheme.berrySuccess)
                     Text("已標記熟記")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(YanTheme.mutedInk)
                 }
             }
             .padding()
             .frame(maxWidth: .infinity)
-            .background(Color(.secondarySystemGroupedBackground))
-            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .background(YanTheme.cardSurface)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(YanTheme.border, lineWidth: 1))
 
             Button("從頭再翻一輪") {
                 restartRound(onlyUnlearned: false)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .frame(maxWidth: .infinity)
+            .buttonStyle(YanPrimaryButtonStyle())
 
             if !deck.isEmpty {
                 Button("返回最後一張繼續看") {
@@ -444,7 +435,7 @@ struct FlashcardsStudyView: View {
                     currentIndex = max(0, deck.count - 1)
                     isFlipped = false
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(YanSecondaryButtonStyle(fillsWidth: true))
             }
 
             let unmastered = deck.filter { $0.mastery != .mastered }
@@ -452,7 +443,7 @@ struct FlashcardsStudyView: View {
                 Button("只複習尚未熟記卡片（\(unmastered.count) 張）") {
                     restartRound(onlyUnlearned: true)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(YanSecondaryButtonStyle(fillsWidth: true))
             }
         }
         .padding()
@@ -490,7 +481,9 @@ struct FlashcardsStudyView: View {
         isAnimatingTurn = true
         YanHaptics.pageTurn()
 
-        let exitX: CGFloat = forward ? 430 : -430
+        // Left swipe -> forward (exit left -430, enter from right +180)
+        // Right swipe -> backward (exit right +430, enter from left -180)
+        let exitX: CGFloat = forward ? -430 : 430
         withAnimation(.easeIn(duration: 0.17)) {
             dragOffset = CGSize(width: exitX, height: 0)
         }
@@ -500,7 +493,7 @@ struct FlashcardsStudyView: View {
             if forward {
                 if currentIndex + 1 < deck.count {
                     currentIndex += 1
-                    dragOffset = CGSize(width: -180, height: 0)
+                    dragOffset = CGSize(width: 180, height: 0)
                     withAnimation(.spring(response: 0.34, dampingFraction: 0.85)) {
                         dragOffset = .zero
                     }
@@ -512,7 +505,7 @@ struct FlashcardsStudyView: View {
                 }
             } else {
                 currentIndex = max(0, currentIndex - 1)
-                dragOffset = CGSize(width: 180, height: 0)
+                dragOffset = CGSize(width: -180, height: 0)
                 withAnimation(.spring(response: 0.34, dampingFraction: 0.85)) {
                     dragOffset = .zero
                 }

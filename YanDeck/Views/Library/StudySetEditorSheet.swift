@@ -48,6 +48,7 @@ struct StudySetEditorSheet: View {
                     }
                     .padding(.vertical, 4)
                 }
+                .listRowBackground(YanTheme.cardSurface)
 
                 Section("語音朗讀預設語言") {
                     Picker("正面語言", selection: $frontLang) {
@@ -61,6 +62,7 @@ struct StudySetEditorSheet: View {
                         }
                     }
                 }
+                .listRowBackground(YanTheme.cardSurface)
 
                 Section("分類資料夾（選填）") {
                     Picker("資料夾", selection: $selectedFolderID) {
@@ -71,6 +73,7 @@ struct StudySetEditorSheet: View {
                         }
                     }
                 }
+                .listRowBackground(YanTheme.cardSurface)
 
                 if !tags.isEmpty {
                     Section("標籤（選填）") {
@@ -83,7 +86,7 @@ struct StudySetEditorSheet: View {
                                 Spacer()
                                 if selectedTagIDs.contains(tag.id) {
                                     Image(systemName: "checkmark")
-                                        .foregroundStyle(Color.accentColor)
+                                        .foregroundStyle(YanTheme.brandRose)
                                 }
                             }
                             .frame(minHeight: 36)
@@ -98,8 +101,10 @@ struct StudySetEditorSheet: View {
                             }
                         }
                     }
+                    .listRowBackground(YanTheme.cardSurface)
                 }
             }
+            .yanPageBackground()
             .navigationTitle(existingSet == nil ? "建立學習集" : "編輯學習集")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

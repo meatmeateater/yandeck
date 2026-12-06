@@ -116,6 +116,7 @@ struct BatchImportSheet: View {
                     }
                 }
             }
+            .yanPageBackground()
             .navigationTitle("批次匯入文字 / CSV")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -69,9 +69,10 @@ struct FolderTagManageSheet: View {
                     Button("建立資料夾") {
                         addFolder()
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(YanPrimaryButtonStyle())
                     .disabled(newFolderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
+                .listRowBackground(YanTheme.cardSurface)
 
                 if !folders.isEmpty {
                     Section("現有資料夾") {
@@ -83,11 +84,12 @@ struct FolderTagManageSheet: View {
                                 Spacer()
                                 Text("\(folder.sets.count) 組")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(YanTheme.mutedInk)
                             }
                         }
                         .onDelete(perform: deleteFolders)
                     }
+                    .listRowBackground(YanTheme.cardSurface)
                 }
 
                 Section("新增標籤") {
@@ -123,9 +125,10 @@ struct FolderTagManageSheet: View {
                     Button("建立標籤") {
                         addTag()
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(YanPrimaryButtonStyle())
                     .disabled(newTagName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
+                .listRowBackground(YanTheme.cardSurface)
 
                 if !tags.isEmpty {
                     Section("現有標籤") {
@@ -138,13 +141,15 @@ struct FolderTagManageSheet: View {
                                 Spacer()
                                 Text("\(tag.sets.count) 組")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(YanTheme.mutedInk)
                             }
                         }
                         .onDelete(perform: deleteTags)
                     }
+                    .listRowBackground(YanTheme.cardSurface)
                 }
             }
+            .yanPageBackground()
             .navigationTitle("管理資料夾與標籤")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

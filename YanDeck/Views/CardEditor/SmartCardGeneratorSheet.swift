@@ -18,17 +18,20 @@ struct SmartCardGeneratorSheet: View {
         NavigationStack {
             List {
                 Section {
-                    TextEditor(text: $inputText)
-                        .frame(minHeight: 130)
-                        .overlay(alignment: .topLeading) {
-                            if inputText.isEmpty {
-                                Text("貼上課堂筆記、文章段落，或「單字 : 解釋」清單...")
-                                    .foregroundStyle(.tertiary)
-                                    .padding(.top, 8)
-                                    .padding(.leading, 4)
-                                    .allowsHitTesting(false)
+                    VStack(alignment: .leading, spacing: 8) {
+                        YanFormFieldLabel(title: "貼上課堂筆記或單字清單")
+                        TextEditor(text: $inputText)
+                            .frame(minHeight: 130)
+                            .overlay(alignment: .topLeading) {
+                                if inputText.isEmpty {
+                                    Text("貼上課堂筆記、文章段落，或「單字 : 解釋」清單...")
+                                        .foregroundStyle(.tertiary)
+                                        .padding(.top, 8)
+                                        .padding(.leading, 4)
+                                        .allowsHitTesting(false)
+                                }
                             }
-                        }
+                    }
 
                     if !(UserDefaults.standard.string(forKey: OptionalEndpointCardGenerator.endpointKey) ?? "").isEmpty {
                         Toggle("使用設定頁的自訂外部 API (BYOK)", isOn: $useOptionalBYOK)
@@ -38,17 +41,15 @@ struct SmartCardGeneratorSheet: View {
                     Button {
                         generate()
                     } label: {
-                        HStack {
+                        HStack(spacing: 8) {
                             if isGenerating {
                                 ProgressView()
-                                    .padding(.trailing, 6)
+                                    .tint(.white)
                             }
                             Text(isGenerating ? "正在生成卡片..." : "免費智慧生成單字卡")
-                                .font(.headline)
                         }
-                        .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(YanPrimaryButtonStyle())
                     .disabled(inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isGenerating)
                 } header: {
                     Text("輸入來源文字")
@@ -59,6 +60,7 @@ struct SmartCardGeneratorSheet: View {
                         : "將使用內建免費離線 NaturalLanguage 引擎自動辨識詞性、例句與結構化筆記。"
                     )
                 }
+                .listRowBackground(YanTheme.cardSurface)
 
                 if !drafts.isEmpty {
                     Section {
@@ -69,7 +71,7 @@ struct SmartCardGeneratorSheet: View {
                                 } label: {
                                     Image(systemName: draft.isSelected ? "checkmark.circle.fill" : "circle")
                                         .font(.title3)
-                                        .foregroundStyle(draft.isSelected ? Color.accentColor : .secondary)
+                                        .foregroundStyle(draft.isSelected ? YanTheme.brandRose : YanTheme.mutedInk)
                                 }
                                 .buttonStyle(.plain)
 
@@ -78,11 +80,11 @@ struct SmartCardGeneratorSheet: View {
                                         .font(.headline)
                                     TextField("背面", text: $draft.definition, axis: .vertical)
                                         .font(.subheadline)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(YanTheme.mutedInk)
                                     if !draft.notes.isEmpty {
                                         TextField("筆記/例句", text: $draft.notes)
                                             .font(.caption)
-                                            .foregroundStyle(.tertiary)
+                                            .foregroundStyle(YanTheme.mutedInk)
                                     }
                                 }
                             }
@@ -95,12 +97,14 @@ struct SmartCardGeneratorSheet: View {
                             if let usedEngine {
                                 Text(usedEngine.title)
                                     .font(.caption2)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(YanTheme.mutedInk)
                             }
                         }
                     }
+                    .listRowBackground(YanTheme.cardSurface)
                 }
             }
+            .yanPageBackground()
             .navigationTitle("智慧生卡與補例句")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -111,6 +115,7 @@ struct SmartCardGeneratorSheet: View {
                     Button("加入學習集") {
                         commitSelectedDrafts()
                     }
+                    .fontWeight(.semibold)
                     .disabled(drafts.filter(\.isSelected).isEmpty)
                 }
             }
@@ -156,6 +161,7 @@ struct SmartCardGeneratorSheet: View {
     }
 
     private func commitSelectedDrafts() {
+        YanHaptics.success()
         var nextOrder = (studySet.cards.map(\.sortOrder).max() ?? -1) + 1
         for draft in drafts where draft.isSelected {
             let card = Flashcard(

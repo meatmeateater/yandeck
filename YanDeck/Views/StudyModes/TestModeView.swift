@@ -17,6 +17,7 @@ struct TestModeView: View {
     @State private var answers: [UUID: TestUserAnswer] = [:]
     @State private var result: TestExamResult?
     @State private var hasStarted = false
+    @State private var starredWrongDone = false
     @State private var sessionStart = Date()
 
     var body: some View {
@@ -36,11 +37,13 @@ struct TestModeView: View {
                     examView
                 }
             }
+            .yanPageBackground()
             .navigationTitle("綜合小考")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("關閉") { dismiss() }
+                        .foregroundStyle(YanTheme.brandRose)
                 }
             }
             .onAppear {
@@ -54,6 +57,7 @@ struct TestModeView: View {
             Section("題目數量") {
                 Stepper("出題數：\(questionCount) 題（最多 \(cards.count) 題）", value: $questionCount, in: 1...max(1, cards.count))
             }
+            .listRowBackground(YanTheme.cardSurface)
 
             Section("題型組合") {
                 Toggle("是非題", isOn: $includeTrueFalse)
@@ -62,16 +66,19 @@ struct TestModeView: View {
                     .disabled(cards.count < 2)
                 Toggle("拼寫填充題", isOn: $includeWritten)
             }
+            .listRowBackground(YanTheme.cardSurface)
 
             Section {
                 Button("開始測驗") {
                     startExam()
                 }
-                .frame(maxWidth: .infinity)
-                .font(.headline)
+                .buttonStyle(YanPrimaryButtonStyle())
                 .disabled(!includeTrueFalse && !includeMultipleChoice && !includeWritten)
             }
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
         }
+        .yanPageBackground()
     }
 
     private var examView: some View {
@@ -79,7 +86,9 @@ struct TestModeView: View {
             ForEach(Array(questions.enumerated()), id: \.element.id) { index, q in
                 Section("第 \(index + 1) 題 · \(kindLabel(q.kind))") {
                     questionPrompt(q)
+                        .listRowBackground(YanTheme.cardSurface)
                     questionInput(q)
+                        .listRowBackground(YanTheme.cardSurface)
                 }
             }
 
@@ -87,10 +96,12 @@ struct TestModeView: View {
                 Button("交卷批改") {
                     submitExam()
                 }
-                .frame(maxWidth: .infinity)
-                .font(.headline)
+                .buttonStyle(YanPrimaryButtonStyle())
             }
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
         }
+        .yanPageBackground()
     }
 
     @ViewBuilder
@@ -107,13 +118,14 @@ struct TestModeView: View {
             if !q.promptText.isEmpty {
                 Text(q.promptText)
                     .font(.headline)
+                    .foregroundStyle(YanTheme.ink)
             }
 
             if q.kind == .trueFalse {
                 Divider()
                 Text("配對解釋是否正確？")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(YanTheme.mutedInk)
                 if let propImgFile = q.proposedAnswerImageFile,
                    let propImg = MediaStore.shared.loadImage(fileName: propImgFile) {
                     Image(uiImage: propImg)
@@ -125,6 +137,7 @@ struct TestModeView: View {
                 if let propText = q.proposedAnswerText, !propText.isEmpty {
                     Text(propText)
                         .font(.subheadline)
+                        .foregroundStyle(YanTheme.ink)
                 }
             }
         }
@@ -139,18 +152,35 @@ struct TestModeView: View {
                 return nil
             }()
             HStack(spacing: 12) {
-                Button("正確 (O)") {
+                Button {
+                    YanHaptics.selection()
                     answers[q.id] = .trueFalse(true)
+                } label: {
+                    Text("正確 (O)")
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, minHeight: 42)
+                        .background(selected == true ? YanTheme.berrySuccess : YanTheme.softSurface)
+                        .foregroundStyle(selected == true ? .white : YanTheme.ink)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(selected == true ? .green : .gray.opacity(0.4))
+                .buttonStyle(.plain)
 
-                Button("錯誤 (X)") {
+                Button {
+                    YanHaptics.selection()
                     answers[q.id] = .trueFalse(false)
+                } label: {
+                    Text("錯誤 (X)")
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, minHeight: 42)
+                        .background(selected == false ? YanTheme.coralAlert : YanTheme.softSurface)
+                        .foregroundStyle(selected == false ? .white : YanTheme.ink)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(selected == false ? .red : .gray.opacity(0.4))
+                .buttonStyle(.plain)
             }
+            .padding(.vertical, 4)
 
         case .multipleChoice:
             let selectedID: UUID? = {
@@ -168,12 +198,14 @@ struct TestModeView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 6))
                     }
                     Text(option.text.isEmpty ? "（圖片選項）" : option.text)
+                        .foregroundStyle(YanTheme.ink)
                     Spacer()
                     Image(systemName: selectedID == option.id ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(selectedID == option.id ? Color.accentColor : .secondary)
+                        .foregroundStyle(selectedID == option.id ? YanTheme.brandRose : YanTheme.mutedInk)
                 }
                 .contentShape(Rectangle())
                 .onTapGesture {
+                    YanHaptics.selection()
                     answers[q.id] = .multipleChoice(option.id)
                 }
             }
@@ -200,24 +232,34 @@ struct TestModeView: View {
                 VStack(spacing: 8) {
                     Text("\(res.scorePercentage) 分")
                         .font(.system(size: 46, weight: .bold))
-                        .foregroundStyle(res.scorePercentage >= 70 ? .green : .orange)
+                        .foregroundStyle(res.scorePercentage >= 70 ? YanTheme.berrySuccess : YanTheme.apricotWarm)
                     Text("答對 \(res.correctCount) / \(res.totalCount) 題")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(YanTheme.mutedInk)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
+                .listRowBackground(YanTheme.cardSurface)
 
                 if !res.wrongCardIDs.isEmpty {
-                    Button("將 \(res.wrongCardIDs.count) 張錯題全部標記星號 ⭐") {
+                    Button(starredWrongDone ? "已將錯題標記星號 ✓" : "將 \(res.wrongCardIDs.count) 張錯題標記星號 ⭐") {
                         starWrongCards(res.wrongCardIDs)
+                        starredWrongDone = true
                     }
+                    .buttonStyle(YanSecondaryButtonStyle(fillsWidth: true))
+                    .disabled(starredWrongDone)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 4, trailing: 0))
                 }
 
                 Button("再考一次") {
                     hasStarted = false
                     result = nil
+                    starredWrongDone = false
                 }
+                .buttonStyle(YanPrimaryButtonStyle())
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 6, trailing: 0))
             }
 
             Section("作答檢討") {
@@ -225,23 +267,26 @@ struct TestModeView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             Image(systemName: item.isCorrect ? "checkmark.circle.fill" : "xmark.circle.fill")
-                                .foregroundStyle(item.isCorrect ? .green : .red)
+                                .foregroundStyle(item.isCorrect ? YanTheme.berrySuccess : YanTheme.coralAlert)
                             Text(item.question.promptText.isEmpty ? "（圖片題目）" : item.question.promptText)
                                 .font(.headline)
+                                .foregroundStyle(YanTheme.ink)
                         }
                         Text("你的作答：\(item.userSummary)")
                             .font(.caption)
-                            .foregroundStyle(item.isCorrect ? Color.secondary : Color.red)
+                            .foregroundStyle(item.isCorrect ? YanTheme.mutedInk : YanTheme.coralAlert)
                         if !item.isCorrect {
                             Text("正確答案：\(item.correctSummary)")
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(.green)
+                                .foregroundStyle(YanTheme.berrySuccess)
                         }
                     }
                     .padding(.vertical, 4)
+                    .listRowBackground(YanTheme.cardSurface)
                 }
             }
         }
+        .yanPageBackground()
     }
 
     private func kindLabel(_ kind: TestQuestionKind) -> String {
@@ -263,6 +308,7 @@ struct TestModeView: View {
         )
         answers = [:]
         result = nil
+        starredWrongDone = false
         hasStarted = true
         sessionStart = Date()
     }
@@ -270,6 +316,7 @@ struct TestModeView: View {
     private func submitExam() {
         let graded = QuizEngine.gradeTestExam(questions: questions, answers: answers)
         result = graded
+        YanHaptics.success()
         let duration = max(1, Int(Date().timeIntervalSince(sessionStart)))
         modelContext.insert(
             StudySession(
@@ -281,6 +328,7 @@ struct TestModeView: View {
             )
         )
         try? modelContext.save()
+        WidgetSnapshotStore.refreshSnapshot(context: modelContext)
     }
 
     private func starWrongCards(_ ids: [UUID]) {
@@ -288,6 +336,7 @@ struct TestModeView: View {
         for card in cards where idSet.contains(card.id) {
             card.isStarred = true
         }
+        YanHaptics.success()
         try? modelContext.save()
     }
 }

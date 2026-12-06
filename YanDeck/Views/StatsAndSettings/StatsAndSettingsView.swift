@@ -38,9 +38,9 @@ struct StatsAndSettingsView: View {
         let learning = flashcards.filter { $0.mastery == .learning }.count
         let mastered = flashcards.filter { $0.mastery == .mastered }.count
         return [
-            ("未學", unlearned, .gray),
-            ("學習中", learning, .orange),
-            ("已熟記", mastered, .green)
+            ("未學", unlearned, YanTheme.mutedInk.opacity(0.65)),
+            ("學習中", learning, YanTheme.apricotWarm),
+            ("已熟記", mastered, YanTheme.berrySuccess)
         ]
     }
 
@@ -55,6 +55,7 @@ struct StatsAndSettingsView: View {
                 optionalAISection
                 storageSection
             }
+            .yanPageBackground()
             .navigationTitle("統計與設定")
             .fileImporter(
                 isPresented: $showPackageImporter,
@@ -80,13 +81,14 @@ struct StatsAndSettingsView: View {
     private var streakHeroSection: some View {
         Section("學習連續打卡與總覽") {
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                statTile(title: "目前連續天數", value: "\(streakSummary.currentStreakDays) 天", icon: "flame.fill", color: .orange)
-                statTile(title: "最長連續紀錄", value: "\(streakSummary.longestStreakDays) 天", icon: "trophy.fill", color: .yellow)
-                statTile(title: "累計複習張數", value: "\(streakSummary.totalCardsStudied) 張", icon: "rectangle.stack.fill", color: .blue)
-                statTile(title: "平均答對率", value: "\(streakSummary.averageAccuracyPercent)%", icon: "checkmark.seal.fill", color: .green)
+                statTile(title: "目前連續天數", value: "\(streakSummary.currentStreakDays) 天", icon: "flame.fill", color: YanTheme.apricotWarm)
+                statTile(title: "最長連續紀錄", value: "\(streakSummary.longestStreakDays) 天", icon: "trophy.fill", color: YanTheme.champagneGold)
+                statTile(title: "累計複習張數", value: "\(streakSummary.totalCardsStudied) 張", icon: "rectangle.stack.fill", color: YanTheme.mauveAccent)
+                statTile(title: "平均答對率", value: "\(streakSummary.averageAccuracyPercent)%", icon: "checkmark.seal.fill", color: YanTheme.berrySuccess)
             }
             .padding(.vertical, 4)
         }
+        .listRowBackground(YanTheme.cardSurface)
     }
 
     private func statTile(title: String, value: String, icon: String, color: Color) -> some View {
@@ -98,13 +100,14 @@ struct StatsAndSettingsView: View {
             }
             Text(value)
                 .font(.title3.bold())
+                .foregroundStyle(YanTheme.ink)
             Text(title)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(YanTheme.mutedInk)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.tertiarySystemGroupedBackground))
+        .background(YanTheme.softSurface)
         .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
@@ -115,12 +118,13 @@ struct StatsAndSettingsView: View {
                     x: .value("日期", point.dayLabel),
                     y: .value("張數", point.cardsStudied)
                 )
-                .foregroundStyle(Color.accentColor.gradient)
+                .foregroundStyle(YanTheme.brandRose.gradient)
                 .cornerRadius(5)
             }
             .frame(height: 170)
             .padding(.vertical, 6)
         }
+        .listRowBackground(YanTheme.cardSurface)
     }
 
     private var masterySection: some View {
@@ -128,7 +132,7 @@ struct StatsAndSettingsView: View {
             if flashcards.isEmpty {
                 Text("尚無卡片資料")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(YanTheme.mutedInk)
             } else {
                 Chart(masteryStats, id: \.label) { item in
                     BarMark(
@@ -142,6 +146,7 @@ struct StatsAndSettingsView: View {
                 .padding(.vertical, 4)
             }
         }
+        .listRowBackground(YanTheme.cardSurface)
     }
 
     private var reminderSection: some View {
@@ -166,11 +171,12 @@ struct StatsAndSettingsView: View {
             if let notificationStatusMessage {
                 Text(notificationStatusMessage)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(YanTheme.mutedInk)
             }
         } header: {
             Text("每日學習提醒（$0 本機排程）")
         }
+        .listRowBackground(YanTheme.cardSurface)
     }
 
     private var backupAndSyncSection: some View {
@@ -190,13 +196,14 @@ struct StatsAndSettingsView: View {
             if let lastBackup = SyncService.lastBackupDate {
                 Text("上次匯出完整備份：\(lastBackup.formatted(date: .abbreviated, time: .shortened))")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(YanTheme.mutedInk)
             }
         } header: {
             Text("備份與跨裝置傳送")
         } footer: {
             Text("目前以「免費 Apple ID 安全簽章模式」運作（無付費帳號限制）；跨裝置傳送請於學習集內頁匯出 .yandeck 檔，透過 AirDrop 或「檔案」App 傳送。")
         }
+        .listRowBackground(YanTheme.cardSurface)
     }
 
     private var optionalAISection: some View {
@@ -226,12 +233,12 @@ struct StatsAndSettingsView: View {
                         YanHaptics.success()
                         byokSavedBanner = true
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(YanPrimaryButtonStyle())
 
                     if byokSavedBanner {
                         Label("已儲存外部 API 設定", systemImage: "checkmark.circle.fill")
                             .font(.caption)
-                            .foregroundStyle(.green)
+                            .foregroundStyle(YanTheme.berrySuccess)
                     }
                 }
                 .padding(.vertical, 6)
@@ -241,6 +248,7 @@ struct StatsAndSettingsView: View {
         } footer: {
             Text("預設完全離線免費使用 Apple 內建模型與 NaturalLanguage 切卡，無須填寫任何金鑰。")
         }
+        .listRowBackground(YanTheme.cardSurface)
     }
 
     private var storageSection: some View {
@@ -250,13 +258,13 @@ struct StatsAndSettingsView: View {
                 Text("學習集 / 卡片數")
                 Spacer()
                 Text("\(studySets.count) 組 · \(flashcards.count) 張")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(YanTheme.mutedInk)
             }
             HStack {
                 Text("照片與錄音占用")
                 Spacer()
                 Text(String(format: "%.2f MB", mb))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(YanTheme.mutedInk)
             }
 
             Button("清理未使用的孤兒圖片與音檔") {
@@ -268,9 +276,10 @@ struct StatsAndSettingsView: View {
             if let cleanedBytesText {
                 Text(cleanedBytesText)
                     .font(.caption)
-                    .foregroundStyle(.green)
+                    .foregroundStyle(YanTheme.berrySuccess)
             }
         }
+        .listRowBackground(YanTheme.cardSurface)
     }
 
     private func scheduleReminder() {

@@ -51,13 +51,15 @@ struct GlobalSearchView: View {
                                         VStack(alignment: .leading, spacing: 4) {
                                             Text(set.title)
                                                 .font(.headline)
+                                                .foregroundStyle(YanTheme.ink)
                                             Text("\(set.cards.count) 張卡片")
                                                 .font(.caption)
-                                                .foregroundStyle(.secondary)
+                                                .foregroundStyle(YanTheme.mutedInk)
                                         }
                                     }
                                 }
                             }
+                            .listRowBackground(YanTheme.cardSurface)
                         }
 
                         if !matchingCards.isEmpty {
@@ -72,10 +74,14 @@ struct GlobalSearchView: View {
                                     }
                                 }
                             }
+                            .listRowBackground(YanTheme.cardSurface)
                         }
                     }
+                    .scrollContentBackground(.hidden)
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(YanTheme.canvasGradient.ignoresSafeArea())
             .navigationTitle("搜尋")
             .searchable(text: $queryText, prompt: "搜尋單字、解釋、筆記或標籤")
         }
@@ -95,13 +101,14 @@ struct GlobalSearchView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(card.term.isEmpty ? "（圖片卡片）" : card.term)
                     .font(.headline)
+                    .foregroundStyle(YanTheme.ink)
                 Text(card.definition)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(YanTheme.mutedInk)
                     .lineLimit(1)
                 Text("來自：\(setTitle)")
                     .font(.caption2)
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(YanTheme.brandRose)
             }
         }
     }

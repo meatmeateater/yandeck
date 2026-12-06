@@ -54,7 +54,7 @@ struct ImageOcclusionEditorView: View {
                                 } label: {
                                     Image(systemName: "xmark.circle.fill")
                                         .font(.caption)
-                                        .foregroundStyle(.white, .red)
+                                        .foregroundStyle(.white, YanTheme.coralAlert)
                                 }
                                 .offset(x: 6, y: -6)
                             }
@@ -66,8 +66,8 @@ struct ImageOcclusionEditorView: View {
                             let dragRect = normalizedDragRect(from: start, to: current, in: fitted)
                             let box = dragRect.rect(in: fitted.size)
                             RoundedRectangle(cornerRadius: 6)
-                                .fill(Color.orange.opacity(0.35))
-                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.orange, lineWidth: 2))
+                                .fill(YanTheme.apricotWarm.opacity(0.35))
+                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(YanTheme.apricotWarm, lineWidth: 2))
                                 .frame(width: box.width, height: box.height)
                                 .position(x: fitted.minX + box.midX, y: fitted.minY + box.midY)
                         }

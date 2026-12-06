@@ -92,14 +92,13 @@ struct CardEditorSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                // Live simultaneous image + word preview
                 Section {
                     livePreviewCard
                 } header: {
                     Text("正面卡片即時預覽（照片與單字可同時顯示）")
                 }
+                .listRowBackground(YanTheme.cardSurface)
 
-                // Front side
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
                         YanFormFieldLabel(
@@ -123,7 +122,7 @@ struct CardEditorSheet: View {
                                 Spacer()
                                 Text(occlusions.isEmpty ? "尚未設定" : "\(occlusions.count) 個遮罩")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(YanTheme.mutedInk)
                             }
                             .frame(minHeight: 36)
                         }
@@ -131,8 +130,8 @@ struct CardEditorSheet: View {
                 } header: {
                     Text("正面 (Front)")
                 }
+                .listRowBackground(YanTheme.cardSurface)
 
-                // Back side
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
                         YanFormFieldLabel(
@@ -149,8 +148,8 @@ struct CardEditorSheet: View {
                 } header: {
                     Text("背面 (Back)")
                 }
+                .listRowBackground(YanTheme.cardSurface)
 
-                // Quick capture & Star
                 Section {
                     Button {
                         showOCRScanner = true
@@ -163,8 +162,8 @@ struct CardEditorSheet: View {
                 } header: {
                     Text("快速輸入與重點標記")
                 }
+                .listRowBackground(YanTheme.cardSurface)
 
-                // Progressive disclosure for optional notes & voice memo
                 Section {
                     DisclosureGroup("例句筆記、詞性提示與自訂錄音（選填）", isExpanded: $showOptionalExtras) {
                         VStack(alignment: .leading, spacing: 10) {
@@ -181,12 +180,13 @@ struct CardEditorSheet: View {
                             } label: {
                                 Label("自動分析詞性並產生記憶提示", systemImage: "wand.and.stars")
                             }
+                            .buttonStyle(YanSecondaryButtonStyle(fillsWidth: true))
                             .disabled(term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
                             Divider()
 
                             YanFormFieldLabel(title: "自訂語音筆記（.m4a 離線錄音）", isOptional: true)
-                            HStack(spacing: 12) {
+                            HStack(spacing: 10) {
                                 Button {
                                     audioService.toggleRecording { newFile in
                                         if let newFile {
@@ -197,23 +197,24 @@ struct CardEditorSheet: View {
                                         }
                                     }
                                 } label: {
-                                    Label(
-                                        audioService.isRecording ? "停止錄音" : (customAudioFile == nil ? "開始錄音" : "重新錄音"),
-                                        systemImage: audioService.isRecording ? "stop.circle.fill" : "mic.circle.fill"
-                                    )
-                                    .foregroundStyle(audioService.isRecording ? .red : Color.accentColor)
-                                    .frame(minHeight: 32)
+                                    HStack(spacing: 6) {
+                                        Image(systemName: audioService.isRecording ? "stop.circle.fill" : "mic.circle.fill")
+                                        Text(audioService.isRecording ? "停止錄音" : (customAudioFile == nil ? "開始錄音" : "重新錄音"))
+                                    }
+                                    .foregroundStyle(audioService.isRecording ? YanTheme.coralAlert : YanTheme.brandRose)
                                 }
-                                .buttonStyle(.bordered)
+                                .buttonStyle(YanSecondaryButtonStyle())
 
                                 if let audioFile = customAudioFile, !audioService.isRecording {
                                     Button {
                                         audioService.play(fileName: audioFile)
                                     } label: {
-                                        Label(audioService.isPlaying ? "停止" : "試聽", systemImage: audioService.isPlaying ? "stop.fill" : "play.fill")
-                                            .frame(minHeight: 32)
+                                        HStack(spacing: 6) {
+                                            Image(systemName: audioService.isPlaying ? "stop.fill" : "play.fill")
+                                            Text(audioService.isPlaying ? "停止" : "試聽")
+                                        }
                                     }
-                                    .buttonStyle(.bordered)
+                                    .buttonStyle(YanSecondaryButtonStyle())
 
                                     YanHitIconButton {
                                         audioService.stopAll()
@@ -221,7 +222,7 @@ struct CardEditorSheet: View {
                                         customAudioFile = nil
                                     } label: {
                                         Image(systemName: "trash")
-                                            .foregroundStyle(.red)
+                                            .foregroundStyle(YanTheme.coralAlert)
                                     }
                                     .accessibilityLabel("刪除錄音")
                                 }
@@ -230,21 +231,24 @@ struct CardEditorSheet: View {
                             if let recorderErr = audioService.errorMessage {
                                 Text(recorderErr)
                                     .font(.caption)
-                                    .foregroundStyle(.red)
+                                    .foregroundStyle(YanTheme.coralAlert)
                             }
                         }
                         .padding(.vertical, 6)
                     }
                 }
+                .listRowBackground(YanTheme.cardSurface)
 
                 if !canSave {
                     Section {
                         Label("請在正面與背面各填入文字或選擇照片後即可儲存。", systemImage: "info.circle")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(YanTheme.mutedInk)
                     }
+                    .listRowBackground(YanTheme.cardSurface)
                 }
             }
+            .yanPageBackground()
             .navigationTitle(existingCard == nil ? "新增單字卡" : "編輯單字卡")
             .navigationBarTitleDisplayMode(.inline)
             .interactiveDismissDisabled(hasUnsavedChanges)
@@ -303,7 +307,7 @@ struct CardEditorSheet: View {
             .alert("無法開啟相機", isPresented: $showCameraUnavailableAlert) {
                 Button("好", role: .cancel) {}
             } message: {
-                Text("目前裝置或模擬器沒有實體相機，請改用「從相簿選圖」。")
+                Text("目前裝置或模擬器沒有實體相機，請改用「相簿選圖」。")
             }
             .alert("發生錯誤", isPresented: Binding(
                 get: { errorMessage != nil },
@@ -328,7 +332,7 @@ struct CardEditorSheet: View {
             }
             Text(trimmedTerm.isEmpty ? (frontImageFile == nil ? "正面文字 / 照片預覽區" : "（純圖片正面）") : trimmedTerm)
                 .font(.system(.headline, design: .rounded, weight: .bold))
-                .foregroundStyle(trimmedTerm.isEmpty && frontImageFile == nil ? .tertiary : .primary)
+                .foregroundStyle(trimmedTerm.isEmpty && frontImageFile == nil ? YanTheme.mutedInk : YanTheme.ink)
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
@@ -375,13 +379,22 @@ struct CardEditorSheet: View {
                 }
             }
 
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 PhotosPicker(selection: photoSelection, matching: .images) {
-                    Label(fileName == nil ? "從相簿選圖" : "更換相簿照片", systemImage: "photo.on.rectangle")
-                        .font(.subheadline)
-                        .frame(minHeight: 34)
+                    HStack(spacing: 6) {
+                        Image(systemName: "photo.on.rectangle")
+                        Text(fileName == nil ? "相簿選圖" : "更換照片")
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .foregroundStyle(YanTheme.brandRose)
+                    .frame(maxWidth: .infinity, minHeight: 42)
+                    .background(YanTheme.softSurface)
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(YanTheme.border, lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.plain)
 
                 Button {
                     if CameraPickerView.isCameraAvailable {
@@ -390,11 +403,12 @@ struct CardEditorSheet: View {
                         showCameraUnavailableAlert = true
                     }
                 } label: {
-                    Label("拍照", systemImage: "camera")
-                        .font(.subheadline)
-                        .frame(minHeight: 34)
+                    HStack(spacing: 6) {
+                        Image(systemName: "camera")
+                        Text("相機拍照")
+                    }
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(YanSecondaryButtonStyle(fillsWidth: true))
             }
         }
         .padding(.vertical, 4)

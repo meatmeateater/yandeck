@@ -51,35 +51,37 @@ struct LibraryHomeView: View {
                                     .font(.title2)
                                     .foregroundStyle(.white)
                                     .frame(width: 44, height: 44)
-                                    .background(Color.orange)
+                                    .background(YanTheme.apricotWarm)
                                     .clipShape(RoundedRectangle(cornerRadius: 12))
 
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("今日待複習卡片：\(dueCount) 張")
                                         .font(.headline)
-                                        .foregroundStyle(.primary)
+                                        .foregroundStyle(YanTheme.ink)
                                     Text("點擊立即前往間隔複習")
                                         .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(YanTheme.mutedInk)
                                 }
 
                                 Spacer()
 
                                 Image(systemName: "chevron.right")
                                     .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.tertiary)
+                                    .foregroundStyle(YanTheme.mutedInk)
                             }
                             .padding(.vertical, 4)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
+                    .listRowBackground(YanTheme.cardSurface)
                 }
 
                 if !folders.isEmpty || !tags.isEmpty {
                     Section("分類篩選") {
                         filterChipsBar
                     }
+                    .listRowBackground(YanTheme.cardSurface)
                 }
 
                 Section {
@@ -107,7 +109,9 @@ struct LibraryHomeView: View {
                 } header: {
                     Text("我的學習集（\(filteredSets.count)）")
                 }
+                .listRowBackground(YanTheme.cardSurface)
             }
+            .yanPageBackground()
             .navigationTitle("YanDeck")
             .navigationDestination(for: StudySet.self) { studySet in
                 StudySetDetailView(studySet: studySet)
@@ -140,6 +144,7 @@ struct LibraryHomeView: View {
                     } label: {
                         Image(systemName: "plus.circle.fill")
                             .font(.title3)
+                            .foregroundStyle(YanTheme.brandRose)
                             .frame(minWidth: 44, minHeight: 44)
                     }
                 }
@@ -207,7 +212,7 @@ struct LibraryHomeView: View {
                 filterChip(
                     title: "全部",
                     isSelected: selectedFolderID == nil && selectedTagID == nil,
-                    color: Color.accentColor
+                    color: YanTheme.brandRose
                 ) {
                     selectedFolderID = nil
                     selectedTagID = nil
@@ -256,9 +261,10 @@ struct LibraryHomeView: View {
                 Text(title)
             }
             .font(.caption.weight(.semibold))
+            .lineLimit(1)
             .padding(.horizontal, 12)
             .frame(minHeight: 36)
-            .background(isSelected ? color : color.opacity(0.12))
+            .background(isSelected ? color : color.opacity(0.14))
             .foregroundStyle(isSelected ? .white : color)
             .clipShape(Capsule())
             .contentShape(Capsule())
@@ -280,11 +286,11 @@ struct LibraryHomeView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12))
             } else {
                 RoundedRectangle(cornerRadius: 12)
-                    .fill(Color.accentColor.opacity(0.12))
+                    .fill(YanTheme.softSurface)
                     .frame(width: 52, height: 52)
                     .overlay {
                         Image(systemName: set.folder?.iconName ?? "rectangle.stack.fill")
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(YanTheme.brandRose)
                     }
             }
 
@@ -292,21 +298,22 @@ struct LibraryHomeView: View {
                 HStack {
                     Text(set.title)
                         .font(.headline)
+                        .foregroundStyle(YanTheme.ink)
                         .lineLimit(1)
                     Spacer()
                     Text("\(set.cards.count) 卡")
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
-                        .background(Color.accentColor.opacity(0.12))
-                        .foregroundStyle(Color.accentColor)
+                        .background(YanTheme.softSurface)
+                        .foregroundStyle(YanTheme.brandRose)
                         .clipShape(Capsule())
                 }
 
                 if !set.summary.isEmpty {
                     Text(set.summary)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(YanTheme.mutedInk)
                         .lineLimit(1)
                 }
 
@@ -321,7 +328,7 @@ struct LibraryHomeView: View {
                     if photoCardCount > 0 {
                         Label("\(photoCardCount)", systemImage: "photo")
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(YanTheme.mutedInk)
                             .fixedSize()
                     }
 
@@ -337,14 +344,14 @@ struct LibraryHomeView: View {
                     if !set.cards.isEmpty {
                         Text("熟記 \(set.masteredCount)/\(set.cards.count)")
                             .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(YanTheme.mutedInk)
                             .fixedSize()
                     }
                 }
 
                 if !set.cards.isEmpty {
                     ProgressView(value: progress)
-                        .tint(.green)
+                        .tint(YanTheme.berrySuccess)
                 }
             }
         }

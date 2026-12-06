@@ -1,5 +1,38 @@
 import WidgetKit
 import SwiftUI
+import UIKit
+
+private enum WidgetTheme {
+    static let canvas = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.11, green: 0.08, blue: 0.17, alpha: 1.0)
+            : UIColor(red: 0.99, green: 0.94, blue: 0.96, alpha: 1.0)
+    })
+
+    static let rose = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.91, green: 0.51, blue: 0.64, alpha: 1.0)
+            : UIColor(red: 0.78, green: 0.32, blue: 0.47, alpha: 1.0)
+    })
+
+    static let apricot = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.93, green: 0.64, blue: 0.48, alpha: 1.0)
+            : UIColor(red: 0.79, green: 0.48, blue: 0.33, alpha: 1.0)
+    })
+
+    static let ink = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.96, green: 0.93, blue: 0.98, alpha: 1.0)
+            : UIColor(red: 0.18, green: 0.11, blue: 0.14, alpha: 1.0)
+    })
+
+    static let mutedInk = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.72, green: 0.64, blue: 0.78, alpha: 1.0)
+            : UIColor(red: 0.48, green: 0.36, blue: 0.42, alpha: 1.0)
+    })
+}
 
 struct YanDeckWidgetEntry: TimelineEntry {
     let date: Date
@@ -67,15 +100,15 @@ struct YanDeckWidgetEntryView: View {
             HStack {
                 Label("YanDeck", systemImage: "rectangle.stack.fill")
                     .font(.caption2.bold())
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(WidgetTheme.rose)
                 Spacer()
                 if family != .systemSmall {
                     Text("待複習 \(entry.dueCount) 卡")
                         .font(.caption2.weight(.semibold))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Color.orange.opacity(0.16))
-                        .foregroundStyle(.orange)
+                        .background(WidgetTheme.apricot.opacity(0.18))
+                        .foregroundStyle(WidgetTheme.apricot)
                         .clipShape(Capsule())
                 }
             }
@@ -84,21 +117,22 @@ struct YanDeckWidgetEntryView: View {
 
             Text(entry.term)
                 .font(family == .systemSmall ? .headline.bold() : .title3.bold())
+                .foregroundStyle(WidgetTheme.ink)
                 .lineLimit(2)
 
             Text(entry.definition)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(WidgetTheme.mutedInk)
                 .lineLimit(family == .systemSmall ? 2 : 3)
 
             Spacer(minLength: 2)
 
             Text(entry.setTitle)
                 .font(.caption2)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(WidgetTheme.mutedInk.opacity(0.8))
                 .lineLimit(1)
         }
-        .containerBackground(.fill.tertiary, for: .widget)
+        .containerBackground(WidgetTheme.canvas, for: .widget)
         .widgetURL(URL(string: "yandeck://study"))
     }
 }
