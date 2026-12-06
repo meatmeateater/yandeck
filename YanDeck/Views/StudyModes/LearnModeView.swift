@@ -1,0 +1,238 @@
+import SwiftUI
+import SwiftData
+
+struct LearnModeView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
+
+    let studySet: StudySet
+    let cards: [Flashcard]
+
+    @State private var direction: QuizDirection = .frontToBack
+    @State private var questions: [MultipleChoiceQuestion] = []
+    @State private var currentIndex = 0
+    @State private var selectedOptionID: UUID?
+    @State private var correctCount = 0
+    @State private var wrongCardIDs: Set<UUID> = []
+    @State private var isFinished = false
+    @State private var sessionStart = Date()
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 16) {
+                if questions.isEmpty {
+                    ContentUnavailableView(
+                        "卡片數量不足",
+                        systemImage: "list.bullet.rectangle",
+                        description: Text("選擇題模式至少需要 2 張有效單字卡。")
+                    )
+                } else if isFinished {
+                    resultView
+                } else {
+                    progressHeader
+                    questionCardView
+                    optionsListView
+                    if selectedOptionID != nil {
+                        Button(currentIndex + 1 < questions.count ? "下一題" : "查看結果") {
+                            advance()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                        .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+            .padding()
+            .navigationTitle("選擇題模式")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("結束") { dismiss() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Picker("方向", selection: $direction) {
+                        ForEach(QuizDirection.allCases) { dir in
+                            Text(dir == .frontToBack ? "正→背" : "背→正").tag(dir)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 120)
+                }
+            }
+            .onAppear { startRound(with: cards) }
+            .onChange(of: direction) { _, _ in
+                startRound(with: cards)
+            }
+        }
+    }
+
+    private var progressHeader: some View {
+        VStack(spacing: 6) {
+            HStack {
+                Text("第 \(currentIndex + 1) / \(questions.count) 題")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Text("答對 \(correctCount)")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.green)
+            }
+            ProgressView(value: Double(currentIndex), total: Double(max(questions.count, 1)))
+        }
+    }
+
+    private var questionCardView: some View {
+        let q = questions[currentIndex]
+        return VStack(spacing: 12) {
+            if let imgFile = q.promptImageFile,
+               let img = MediaStore.shared.loadImage(fileName: imgFile) {
+                Image(uiImage: img)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxHeight: 160)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+            if !q.promptText.isEmpty {
+                Text(q.promptText)
+                    .font(.title2.weight(.bold))
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+    }
+
+    private var optionsListView: some View {
+        let q = questions[currentIndex]
+        return ScrollView {
+            VStack(spacing: 10) {
+                ForEach(q.options) { option in
+                    optionButton(option, question: q)
+                }
+            }
+        }
+    }
+
+    private func optionButton(_ option: MultipleChoiceOption, question: MultipleChoiceQuestion) -> some View {
+        let isAnswered = selectedOptionID != nil
+        let isSelected = selectedOptionID == option.id
+        let isCorrect = option.id == question.correctOptionID
+
+        let bgColor: Color = {
+            guard isAnswered else { return Color(.secondarySystemGroupedBackground) }
+            if isCorrect { return Color.green.opacity(0.18) }
+            if isSelected { return Color.red.opacity(0.18) }
+            return Color(.secondarySystemGroupedBackground)
+        }()
+
+        let borderColor: Color = {
+            guard isAnswered else { return Color.secondary.opacity(0.2) }
+            if isCorrect { return .green }
+            if isSelected { return .red }
+            return Color.secondary.opacity(0.2)
+        }()
+
+        return Button {
+            guard selectedOptionID == nil else { return }
+            selectedOptionID = option.id
+            if isCorrect {
+                correctCount += 1
+            } else {
+                wrongCardIDs.insert(question.cardID)
+            }
+        } label: {
+            HStack(spacing: 12) {
+                if let imgFile = option.imageFile,
+                   let thumb = MediaStore.shared.loadThumbnail(fileName: imgFile) {
+                    Image(uiImage: thumb)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 48, height: 48)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                }
+                Text(option.text.isEmpty ? "（圖片選項）" : option.text)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .multilineTextAlignment(.leading)
+                Spacer()
+                if isAnswered && isCorrect {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                } else if isAnswered && isSelected && !isCorrect {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.red)
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity)
+            .background(bgColor)
+            .overlay(
+                RoundedRectangle(cornerRadius: 14)
+                    .stroke(borderColor, lineWidth: 1.5)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var resultView: some View {
+        VStack(spacing: 20) {
+            Image(systemName: "checkmark.seal.fill")
+                .font(.system(size: 54))
+                .foregroundStyle(.green)
+            Text("選擇題完成！")
+                .font(.title.bold())
+            Text("答對 \(correctCount) / \(questions.count) 題")
+                .font(.title3)
+                .foregroundStyle(.secondary)
+
+            Button("重新測驗全部") {
+                startRound(with: cards)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+
+            if !wrongCardIDs.isEmpty {
+                let missedCards = cards.filter { wrongCardIDs.contains($0.id) }
+                if missedCards.count >= 2 {
+                    Button("只複習錯題（\(missedCards.count) 張）") {
+                        startRound(with: missedCards)
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+        }
+    }
+
+    private func startRound(with sourceCards: [Flashcard]) {
+        let snapshots = sourceCards.map(CardSnapshot.init)
+        questions = QuizEngine.generateMultipleChoice(cards: snapshots, direction: direction)
+        currentIndex = 0
+        selectedOptionID = nil
+        correctCount = 0
+        wrongCardIDs = []
+        isFinished = false
+        sessionStart = Date()
+    }
+
+    private func advance() {
+        if currentIndex + 1 < questions.count {
+            currentIndex += 1
+            selectedOptionID = nil
+        } else {
+            let duration = max(1, Int(Date().timeIntervalSince(sessionStart)))
+            modelContext.insert(
+                StudySession(
+                    setTitle: studySet.title,
+                    mode: .learn,
+                    totalCards: questions.count,
+                    correctCards: correctCount,
+                    durationSeconds: duration
+                )
+            )
+            try? modelContext.save()
+            isFinished = true
+        }
+    }
+}

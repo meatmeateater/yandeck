@@ -10,10 +10,14 @@ struct StudySetDetailView: View {
     @State private var showSetEditor = false
     @State private var showNewCardSheet = false
     @State private var editingCard: Flashcard?
-    @State private var showFlashcardsMode = false
+    @State private var activeStudyMode: StudyModeType?
 
     private var activeCards: [Flashcard] {
         starredOnly ? studySet.starredCards : studySet.sortedCards
+    }
+
+    private var writableCardsCount: Int {
+        QuizEngine.filterWritableCards(activeCards.map(CardSnapshot.init)).count
     }
 
     var body: some View {
@@ -48,8 +52,21 @@ struct StudySetDetailView: View {
         .sheet(item: $editingCard) { card in
             CardEditorSheet(studySet: studySet, existingCard: card)
         }
-        .fullScreenCover(isPresented: $showFlashcardsMode) {
-            FlashcardsStudyView(studySet: studySet, starredOnly: starredOnly)
+        .fullScreenCover(item: $activeStudyMode) { mode in
+            switch mode {
+            case .flashcards:
+                FlashcardsStudyView(studySet: studySet, starredOnly: starredOnly)
+            case .learn:
+                LearnModeView(studySet: studySet, cards: activeCards)
+            case .write:
+                WriteModeView(studySet: studySet, cards: activeCards)
+            case .match:
+                MatchGameView(studySet: studySet, cards: activeCards)
+            case .test:
+                TestModeView(studySet: studySet, cards: activeCards)
+            case .srs:
+                SRSReviewView(targetStudySet: studySet, showDismissButton: true)
+            }
         }
     }
 
@@ -98,32 +115,101 @@ struct StudySetDetailView: View {
 
     private var modesSection: some View {
         Section("學習與測驗模式") {
-            Button {
-                showFlashcardsMode = true
-            } label: {
-                HStack(spacing: 14) {
-                    Image(systemName: "rectangle.portrait.on.rectangle.portrait.angled.fill")
-                        .font(.title2)
-                        .foregroundStyle(.white)
-                        .frame(width: 44, height: 44)
-                        .background(Color.accentColor)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("經典翻卡複習")
-                            .font(.headline)
-                            .foregroundStyle(.primary)
-                        Text("3D 翻面 · 左右滑動分類 · 照片雙面支援")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .foregroundStyle(.tertiary)
-                }
+            modeLauncherRow(
+                title: "經典翻卡複習",
+                subtitle: "3D 翻面 · 左右滑動分類 · 照片雙面支援",
+                icon: "rectangle.portrait.on.rectangle.portrait.angled.fill",
+                color: Color.accentColor,
+                disabled: activeCards.isEmpty
+            ) {
+                activeStudyMode = .flashcards
             }
-            .disabled(activeCards.isEmpty)
+
+            modeLauncherRow(
+                title: "間隔記憶排程 (SRS)",
+                subtitle: "到期 \(studySet.dueCards().count) 張 · 依遺忘曲線自動排程",
+                icon: "brain.head.profile",
+                color: .purple,
+                disabled: studySet.cards.isEmpty
+            ) {
+                activeStudyMode = .srs
+            }
+
+            modeLauncherRow(
+                title: "選擇題模式 (Learn)",
+                subtitle: activeCards.count < 2 ? "至少需要 2 張卡片" : "圖文四選一 · 錯題即時重練",
+                icon: "checklist",
+                color: .blue,
+                disabled: activeCards.count < 2
+            ) {
+                activeStudyMode = .learn
+            }
+
+            modeLauncherRow(
+                title: "拼寫輸入 (Write)",
+                subtitle: writableCardsCount == 0 ? "需要含正面文字的卡片" : "打字拼寫檢查 · 支援寬鬆大小寫比對",
+                icon: "keyboard",
+                color: .teal,
+                disabled: writableCardsCount == 0
+            ) {
+                activeStudyMode = .write
+            }
+
+            modeLauncherRow(
+                title: "配對消除遊戲 (Match)",
+                subtitle: activeCards.count < 2
+                    ? "至少需要 2 張卡片"
+                    : (studySet.bestMatchTime.map { String(format: "計時挑戰 · 最佳 %.1f 秒", $0) } ?? "限時點擊圖文配對消除"),
+                icon: "square.grid.2x2.fill",
+                color: .orange,
+                disabled: activeCards.count < 2
+            ) {
+                activeStudyMode = .match
+            }
+
+            modeLauncherRow(
+                title: "綜合小考 (Test)",
+                subtitle: "是非 + 選擇 + 填充混合考卷與錯題標星",
+                icon: "doc.text.magnifyingglass",
+                color: .green,
+                disabled: activeCards.isEmpty
+            ) {
+                activeStudyMode = .test
+            }
         }
+    }
+
+    private func modeLauncherRow(
+        title: String,
+        subtitle: String,
+        icon: String,
+        color: Color,
+        disabled: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: icon)
+                    .font(.title3)
+                    .foregroundStyle(.white)
+                    .frame(width: 40, height: 40)
+                    .background(disabled ? Color.gray.opacity(0.4) : color)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.headline)
+                        .foregroundStyle(disabled ? .secondary : .primary)
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .disabled(disabled)
     }
 
     private var cardsSection: some View {

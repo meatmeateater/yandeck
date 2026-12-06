@@ -18,7 +18,7 @@ struct RootTabView: View {
                 }
                 .tag(0)
 
-            duePlaceholderTab
+            SRSReviewView()
                 .tabItem {
                     Label("今日複習", systemImage: "clock.arrow.circlepath")
                 }
