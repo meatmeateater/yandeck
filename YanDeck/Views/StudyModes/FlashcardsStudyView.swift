@@ -464,5 +464,6 @@ struct FlashcardsStudyView: View {
         )
         modelContext.insert(session)
         try? modelContext.save()
+        WidgetSnapshotStore.refreshSnapshot(context: modelContext)
     }
 }

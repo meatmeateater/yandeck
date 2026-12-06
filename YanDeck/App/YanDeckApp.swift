@@ -20,6 +20,7 @@ struct YanDeckApp: App {
         do {
             self.modelContainer = try ModelContainer(for: schema, configurations: [configuration])
             StarterDeckSeeder.seedIfNeeded(context: modelContainer.mainContext)
+            WidgetSnapshotStore.refreshSnapshot(context: modelContainer.mainContext)
         } catch {
             fatalError("無法初始化 YanDeck SwiftData 容器：\(error)")
         }

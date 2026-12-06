@@ -299,6 +299,7 @@ struct SRSReviewView: View {
                 )
             )
             try? modelContext.save()
+            WidgetSnapshotStore.refreshSnapshot(context: modelContext)
         }
     }
 }
