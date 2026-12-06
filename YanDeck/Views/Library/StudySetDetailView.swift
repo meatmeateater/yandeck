@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import UniformTypeIdentifiers
 
 struct StudySetDetailView: View {
     @Environment(\.modelContext) private var modelContext
@@ -11,6 +12,12 @@ struct StudySetDetailView: View {
     @State private var showNewCardSheet = false
     @State private var showSmartGenerator = false
     @State private var showBatchOCR = false
+    @State private var showBatchImport = false
+    @State private var packageExportDoc: YanDeckBinaryDocument?
+    @State private var showPackageExporter = false
+    @State private var csvExportDoc: CSVTextDocument?
+    @State private var showCSVExporter = false
+    @State private var exportMessage: String?
     @State private var editingCard: Flashcard?
     @State private var activeStudyMode: StudyModeType?
 
@@ -33,16 +40,36 @@ struct StudySetDetailView: View {
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 EditButton()
-                Button {
-                    showSetEditor = true
+                Menu {
+                    Button {
+                        showSetEditor = true
+                    } label: {
+                        Label("編輯學習集設定", systemImage: "slider.horizontal.3")
+                    }
+                    Button {
+                        preparePackageExport()
+                    } label: {
+                        Label("匯出 .yandeck 完整檔（含照片/錄音）", systemImage: "square.and.arrow.up")
+                    }
+                    Button {
+                        csvExportDoc = CSVTextDocument(text: DeckPackageCodec.exportCSV(studySet: studySet))
+                        showCSVExporter = true
+                    } label: {
+                        Label("匯出 CSV 純文字", systemImage: "tablecells")
+                    }
                 } label: {
-                    Image(systemName: "slider.horizontal.3")
+                    Image(systemName: "ellipsis.circle")
                 }
                 Menu {
                     Button {
                         showNewCardSheet = true
                     } label: {
                         Label("手動新增單字卡", systemImage: "square.and.pencil")
+                    }
+                    Button {
+                        showBatchImport = true
+                    } label: {
+                        Label("批次貼上 CSV / 文字", systemImage: "doc.plaintext")
                     }
                     Button {
                         showBatchOCR = true
@@ -64,6 +91,38 @@ struct StudySetDetailView: View {
         }
         .sheet(isPresented: $showNewCardSheet) {
             CardEditorSheet(studySet: studySet)
+        }
+        .sheet(isPresented: $showBatchImport) {
+            BatchImportSheet(targetStudySet: studySet)
+        }
+        .fileExporter(
+            isPresented: $showPackageExporter,
+            document: packageExportDoc,
+            contentType: .yanDeckPackage,
+            defaultFilename: "\(studySet.title).yandeck"
+        ) { result in
+            if case .success = result {
+                SyncService.markBackupExported()
+                exportMessage = "已匯出完整 .yandeck 牌組檔！"
+            }
+        }
+        .fileExporter(
+            isPresented: $showCSVExporter,
+            document: csvExportDoc,
+            contentType: .commaSeparatedText,
+            defaultFilename: "\(studySet.title).csv"
+        ) { result in
+            if case .success = result {
+                exportMessage = "已匯出 CSV 純文字檔！"
+            }
+        }
+        .alert("匯出通知", isPresented: Binding(
+            get: { exportMessage != nil },
+            set: { if !$0 { exportMessage = nil } }
+        )) {
+            Button("確定", role: .cancel) {}
+        } message: {
+            Text(exportMessage ?? "")
         }
         .sheet(isPresented: $showSmartGenerator) {
             SmartCardGeneratorSheet(studySet: studySet)
@@ -353,6 +412,16 @@ struct StudySetDetailView: View {
         }
         studySet.updatedAt = Date()
         try? modelContext.save()
+    }
+
+    private func preparePackageExport() {
+        do {
+            let data = try DeckPackageCodec.exportPackage(studySet: studySet)
+            packageExportDoc = YanDeckBinaryDocument(data: data)
+            showPackageExporter = true
+        } catch {
+            exportMessage = "匯出失敗：\(error.localizedDescription)"
+        }
     }
 
     private func deleteCards(at offsets: IndexSet) {

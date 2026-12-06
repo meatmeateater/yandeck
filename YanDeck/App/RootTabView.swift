@@ -31,7 +31,7 @@ struct RootTabView: View {
                 }
                 .tag(2)
 
-            settingsPlaceholderTab
+            StatsAndSettingsView()
                 .tabItem {
                     Label("統計與設定", systemImage: "chart.bar.xaxis")
                 }
@@ -41,30 +41,6 @@ struct RootTabView: View {
             if url.scheme == "yandeck" {
                 selectedTab = 1
             }
-        }
-    }
-
-    private var duePlaceholderTab: some View {
-        NavigationStack {
-            ContentUnavailableView(
-                "今日待複習：\(dueCount) 張",
-                systemImage: "sparkles.rectangle.stack",
-                description: Text("間隔重複排程將在下一階段完整啟用。")
-            )
-            .navigationTitle("今日複習")
-        }
-    }
-
-    private var settingsPlaceholderTab: some View {
-        NavigationStack {
-            List {
-                Section("本機媒體儲存空間") {
-                    let bytes = MediaStore.shared.totalStorageBytes()
-                    let mb = Double(bytes) / (1024 * 1024)
-                    Text(String(format: "目前圖片與音檔占用：%.2f MB", mb))
-                }
-            }
-            .navigationTitle("統計與設定")
         }
     }
 }

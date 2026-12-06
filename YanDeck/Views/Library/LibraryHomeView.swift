@@ -11,6 +11,9 @@ struct LibraryHomeView: View {
     @State private var selectedFolderID: UUID?
     @State private var selectedTagID: UUID?
     @State private var showNewSetSheet = false
+    @State private var showBatchImport = false
+    @State private var showPackageImporter = false
+    @State private var importResultMessage: String?
     @State private var showFolderTagManager = false
     @State private var navigationPath: [StudySet] = []
 
@@ -90,8 +93,22 @@ struct LibraryHomeView: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showNewSetSheet = true
+                    Menu {
+                        Button {
+                            showNewSetSheet = true
+                        } label: {
+                            Label("建立新學習集", systemImage: "plus.rectangle.on.folder")
+                        }
+                        Button {
+                            showBatchImport = true
+                        } label: {
+                            Label("批次匯入 CSV / 文字", systemImage: "doc.plaintext")
+                        }
+                        Button {
+                            showPackageImporter = true
+                        } label: {
+                            Label("匯入 .yandeck 備份檔", systemImage: "square.and.arrow.down")
+                        }
                     } label: {
                         Image(systemName: "plus.circle.fill")
                             .font(.title3)
@@ -103,8 +120,36 @@ struct LibraryHomeView: View {
                     navigationPath.append(createdSet)
                 }
             }
+            .sheet(isPresented: $showBatchImport) {
+                BatchImportSheet(targetStudySet: nil)
+            }
             .sheet(isPresented: $showFolderTagManager) {
                 FolderTagManageSheet()
+            }
+            .fileImporter(
+                isPresented: $showPackageImporter,
+                allowedContentTypes: [.yanDeckPackage, .data],
+                allowsMultipleSelection: false
+            ) { result in
+                if case .success(let urls) = result, let url = urls.first {
+                    let accessed = url.startAccessingSecurityScopedResource()
+                    defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                    do {
+                        let data = try Data(contentsOf: url)
+                        let imported = try DeckPackageCodec.importPackage(data, into: modelContext)
+                        importResultMessage = "已成功匯入「\(imported.title)」（\(imported.cards.count) 張卡片）"
+                    } catch {
+                        importResultMessage = "匯入失敗：\(error.localizedDescription)"
+                    }
+                }
+            }
+            .alert("匯入結果", isPresented: Binding(
+                get: { importResultMessage != nil },
+                set: { if !$0 { importResultMessage = nil } }
+            )) {
+                Button("確定", role: .cancel) {}
+            } message: {
+                Text(importResultMessage ?? "")
             }
         }
     }
