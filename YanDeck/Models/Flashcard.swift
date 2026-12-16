@@ -20,6 +20,12 @@ final class Flashcard {
     var nextReviewAt: Date
     var createdAt: Date
 
+    // FSRS DSR & Language Morphology fields (all carry defaults for seamless SwiftData migration)
+    var fsrsStability: Double = 0.0
+    var fsrsDifficulty: Double = 5.0
+    var lastReviewedAt: Date? = nil
+    var phoneticOrMorphology: String = ""
+
     var studySet: StudySet?
 
     init(
@@ -39,6 +45,10 @@ final class Flashcard {
         srsEaseFactor: Double = 2.5,
         nextReviewAt: Date = Date(),
         createdAt: Date = Date(),
+        fsrsStability: Double = 0.0,
+        fsrsDifficulty: Double = 5.0,
+        lastReviewedAt: Date? = nil,
+        phoneticOrMorphology: String = "",
         studySet: StudySet? = nil
     ) {
         self.id = id
@@ -57,6 +67,10 @@ final class Flashcard {
         self.srsEaseFactor = srsEaseFactor
         self.nextReviewAt = nextReviewAt
         self.createdAt = createdAt
+        self.fsrsStability = fsrsStability
+        self.fsrsDifficulty = fsrsDifficulty
+        self.lastReviewedAt = lastReviewedAt
+        self.phoneticOrMorphology = phoneticOrMorphology
         self.studySet = studySet
     }
 

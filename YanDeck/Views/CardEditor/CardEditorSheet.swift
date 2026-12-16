@@ -1,6 +1,8 @@
 import SwiftUI
 import SwiftData
 import PhotosUI
+import Translation
+import UIKit
 
 struct CardEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
@@ -12,6 +14,7 @@ struct CardEditorSheet: View {
     @State private var term: String
     @State private var definition: String
     @State private var notes: String
+    @State private var phoneticOrMorphology: String
     @State private var isStarred: Bool
 
     @State private var frontImageFile: String?
@@ -26,6 +29,9 @@ struct CardEditorSheet: View {
     @State private var showCameraUnavailableAlert = false
     @State private var showOcclusionEditor = false
     @State private var showOCRScanner = false
+    @State private var showTranslationSheet = false
+    @State private var showDictionarySheet = false
+    @State private var clipboardCandidate: String?
     @State private var showOptionalExtras: Bool
     @State private var showDiscardConfirmation = false
     @State private var errorMessage: String?
@@ -35,6 +41,7 @@ struct CardEditorSheet: View {
     private let initialTerm: String
     private let initialDefinition: String
     private let initialNotes: String
+    private let initialMorphology: String
     private let initialStarred: Bool
     private let initialFrontImage: String?
     private let initialBackImage: String?
@@ -52,6 +59,7 @@ struct CardEditorSheet: View {
         let t = existingCard?.term ?? ""
         let d = existingCard?.definition ?? ""
         let n = existingCard?.notes ?? ""
+        let m = existingCard?.phoneticOrMorphology ?? ""
         let s = existingCard?.isStarred ?? false
         let fImg = existingCard?.frontImageFile
         let bImg = existingCard?.backImageFile
@@ -61,6 +69,7 @@ struct CardEditorSheet: View {
         self.initialTerm = t
         self.initialDefinition = d
         self.initialNotes = n
+        self.initialMorphology = m
         self.initialStarred = s
         self.initialFrontImage = fImg
         self.initialBackImage = bImg
@@ -70,6 +79,7 @@ struct CardEditorSheet: View {
         _term = State(initialValue: t)
         _definition = State(initialValue: d)
         _notes = State(initialValue: n)
+        _phoneticOrMorphology = State(initialValue: m)
         _isStarred = State(initialValue: s)
         _frontImageFile = State(initialValue: fImg)
         _backImageFile = State(initialValue: bImg)
@@ -82,6 +92,7 @@ struct CardEditorSheet: View {
         term != initialTerm ||
         definition != initialDefinition ||
         notes != initialNotes ||
+        phoneticOrMorphology != initialMorphology ||
         isStarred != initialStarred ||
         frontImageFile != initialFrontImage ||
         backImageFile != initialBackImage ||
@@ -92,6 +103,39 @@ struct CardEditorSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                if let clipboardCandidate, existingCard == nil, term.isEmpty {
+                    Section {
+                        Button {
+                            YanHaptics.selection()
+                            term = clipboardCandidate
+                            if let analyzed = MedicalMorphologyAnalyzer.analyze(clipboardCandidate) {
+                                phoneticOrMorphology = analyzed.formattedSummary
+                            }
+                            self.clipboardCandidate = nil
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "doc.on.clipboard")
+                                    .foregroundStyle(YanTheme.brandRose)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("帶入剛複製的內容")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(YanTheme.ink)
+                                    Text("「\(clipboardCandidate)」")
+                                        .font(.caption)
+                                        .foregroundStyle(YanTheme.mutedInk)
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                                Text("帶入")
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(YanTheme.brandRose)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .listRowBackground(YanTheme.cardSurface)
+                }
+
                 Section {
                     livePreviewCard
                 } header: {
@@ -102,11 +146,59 @@ struct CardEditorSheet: View {
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
                         YanFormFieldLabel(
-                            title: "正面文字（英文單字 / 問題）",
+                            title: "正面文字（英文單字 / 醫學詞彙）",
                             subtitle: "可留空僅顯示照片，或與下方正面照片同時顯示"
                         )
-                        TextField("例如：Mitochondria", text: $term, axis: .vertical)
+                        TextField("例如：Pericarditis 或 comply", text: $term, axis: .vertical)
                             .lineLimit(1...4)
+                            .textFieldStyle(.roundedBorder)
+
+                        HStack(spacing: 10) {
+                            Button {
+                                showTranslationSheet = true
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "translate")
+                                    Text("原生翻譯")
+                                }
+                            }
+                            .buttonStyle(YanSecondaryButtonStyle(fillsWidth: true))
+                            .disabled(term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                            Button {
+                                showDictionarySheet = true
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "character.book.closed")
+                                    Text("查內建字典")
+                                }
+                            }
+                            .buttonStyle(YanSecondaryButtonStyle(fillsWidth: true))
+                            .disabled(term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                    }
+                    .padding(.vertical, 4)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            YanFormFieldLabel(title: "字根拆解 / 詞性提示", isOptional: true)
+                            Spacer()
+                            Button("自動拆解字根") {
+                                if let analyzed = MedicalMorphologyAnalyzer.analyze(term) {
+                                    phoneticOrMorphology = analyzed.formattedSummary
+                                    YanHaptics.success()
+                                } else {
+                                    let suggestion = NLPCardGenerator().suggestExampleNote(term: term, definition: definition)
+                                    if !suggestion.isEmpty {
+                                        phoneticOrMorphology = suggestion
+                                    }
+                                }
+                            }
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(YanTheme.mauveAccent)
+                            .disabled(term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                        TextField("例如：peri-（周圍）+ card（心臟）+ -itis（發炎）", text: $phoneticOrMorphology)
                             .textFieldStyle(.roundedBorder)
                     }
                     .padding(.vertical, 4)
@@ -135,10 +227,10 @@ struct CardEditorSheet: View {
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
                         YanFormFieldLabel(
-                            title: "背面文字（中文解釋 / 答案）",
+                            title: "背面文字（中文解釋 / 定義）",
                             subtitle: "可與背面照片同時顯示在卡片背面"
                         )
-                        TextField("例如：粒線體（細胞的能量工廠）", text: $definition, axis: .vertical)
+                        TextField("例如：心包膜炎 / 遵守、服從", text: $definition, axis: .vertical)
                             .lineLimit(1...5)
                             .textFieldStyle(.roundedBorder)
                     }
@@ -154,7 +246,7 @@ struct CardEditorSheet: View {
                     Button {
                         showOCRScanner = true
                     } label: {
-                        Label("拍照 / 選圖掃描文字填入 (OCR)", systemImage: "text.viewfinder")
+                        Label("拍教科書點詞 / 掃描文字填入 (OCR)", systemImage: "text.viewfinder")
                             .frame(minHeight: 36)
                     }
 
@@ -165,10 +257,14 @@ struct CardEditorSheet: View {
                 .listRowBackground(YanTheme.cardSurface)
 
                 Section {
-                    DisclosureGroup("例句筆記、詞性提示與自訂錄音（選填）", isExpanded: $showOptionalExtras) {
+                    DisclosureGroup("例句筆記（自動挖空用）與自訂錄音（選填）", isExpanded: $showOptionalExtras) {
                         VStack(alignment: .leading, spacing: 10) {
-                            YanFormFieldLabel(title: "例句或記憶口訣", isOptional: true)
-                            TextField("輸入例句、詞性或聯想記憶提示", text: $notes, axis: .vertical)
+                            YanFormFieldLabel(
+                                title: "英文例句或筆記",
+                                isOptional: true,
+                                subtitle: "填入含此單字的英文例句後，「今日智慧練習」會自動出挖空題"
+                            )
+                            TextField("例如：All contractors must comply with safety rules.", text: $notes, axis: .vertical)
                                 .lineLimit(2...5)
                                 .textFieldStyle(.roundedBorder)
 
@@ -178,7 +274,7 @@ struct CardEditorSheet: View {
                                     notes = notes.isEmpty ? suggestion : "\(notes)\n\(suggestion)"
                                 }
                             } label: {
-                                Label("自動分析詞性並產生記憶提示", systemImage: "wand.and.stars")
+                                Label("自動產生詞性與記憶提示", systemImage: "wand.and.stars")
                             }
                             .buttonStyle(YanSecondaryButtonStyle(fillsWidth: true))
                             .disabled(term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -252,6 +348,9 @@ struct CardEditorSheet: View {
             .navigationTitle(existingCard == nil ? "新增單字卡" : "編輯單字卡")
             .navigationBarTitleDisplayMode(.inline)
             .interactiveDismissDisabled(hasUnsavedChanges)
+            .translationPresentation(isPresented: $showTranslationSheet, text: term) { translatedText in
+                definition = translatedText
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") {
@@ -276,6 +375,9 @@ struct CardEditorSheet: View {
                 }
                 Button("繼續編輯", role: .cancel) {}
             }
+            .onAppear {
+                detectClipboardCandidate()
+            }
             .onDisappear {
                 audioService.stopAll()
             }
@@ -295,10 +397,17 @@ struct CardEditorSheet: View {
                     ImageOcclusionEditorView(image: img, occlusions: $occlusions)
                 }
             }
+            .sheet(isPresented: $showDictionarySheet) {
+                SystemDictionarySheet(term: term)
+            }
             .sheet(isPresented: $showOCRScanner) {
                 OCRScannerSheet(mode: .fillSingleCard { target, text in
                     switch target {
-                    case .term: term = text
+                    case .term:
+                        term = text
+                        if let analyzed = MedicalMorphologyAnalyzer.analyze(text) {
+                            phoneticOrMorphology = analyzed.formattedSummary
+                        }
                     case .definition: definition = text
                     case .notes: notes = text
                     }
@@ -322,7 +431,7 @@ struct CardEditorSheet: View {
 
     private var livePreviewCard: some View {
         let trimmedTerm = term.trimmingCharacters(in: .whitespacesAndNewlines)
-        return VStack(spacing: 10) {
+        return VStack(spacing: 8) {
             if let frontImageFile, let img = MediaStore.shared.loadImage(fileName: frontImageFile) {
                 Image(uiImage: img)
                     .resizable()
@@ -334,6 +443,13 @@ struct CardEditorSheet: View {
                 .font(.system(.headline, design: .rounded, weight: .bold))
                 .foregroundStyle(trimmedTerm.isEmpty && frontImageFile == nil ? YanTheme.mutedInk : YanTheme.ink)
                 .multilineTextAlignment(.center)
+
+            if !phoneticOrMorphology.isEmpty {
+                Text(phoneticOrMorphology)
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(YanTheme.mauveAccent)
+                    .multilineTextAlignment(.center)
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)
@@ -414,6 +530,13 @@ struct CardEditorSheet: View {
         .padding(.vertical, 4)
     }
 
+    private func detectClipboardCandidate() {
+        guard existingCard == nil, UIPasteboard.general.hasStrings,
+              let raw = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
+              (2...80).contains(raw.count) else { return }
+        clipboardCandidate = raw
+    }
+
     private func loadPickedPhoto(_ item: PhotosPickerItem?, for side: CardSide) {
         guard let item else { return }
         Task {
@@ -471,11 +594,13 @@ struct CardEditorSheet: View {
         let trimmedTerm = term.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedDefinition = definition.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedMorph = phoneticOrMorphology.trimmingCharacters(in: .whitespacesAndNewlines)
 
         if let existingCard {
             existingCard.term = trimmedTerm
             existingCard.definition = trimmedDefinition
             existingCard.notes = trimmedNotes
+            existingCard.phoneticOrMorphology = trimmedMorph
             existingCard.isStarred = isStarred
             existingCard.frontImageFile = frontImageFile
             existingCard.backImageFile = backImageFile
@@ -493,6 +618,7 @@ struct CardEditorSheet: View {
                 backImageFile: backImageFile,
                 customAudioFile: customAudioFile,
                 occlusions: occlusions,
+                phoneticOrMorphology: trimmedMorph,
                 studySet: studySet
             )
             modelContext.insert(newCard)

@@ -21,6 +21,7 @@ struct OccludedImageView: View {
     let image: UIImage
     let occlusions: [OcclusionRect]
     let revealAll: Bool
+    var focusedOcclusionID: UUID? = nil
 
     @State private var peekedIDs: Set<UUID> = []
 
@@ -35,18 +36,37 @@ struct OccludedImageView: View {
                     .position(x: fitted.midX, y: fitted.midY)
 
                 ForEach(occlusions) { rect in
-                    let isRevealed = revealAll || peekedIDs.contains(rect.id)
+                    let isFocused = focusedOcclusionID == rect.id
+                    let isRevealed = revealAll && (focusedOcclusionID == nil || isFocused)
+                    let isPeeked = peekedIDs.contains(rect.id)
+                    let showUnderlying = isRevealed || isPeeked
                     let box = rect.rect(in: fitted.size)
+
+                    let fillColor: Color = {
+                        if showUnderlying {
+                            return isFocused ? YanTheme.champagneGold.opacity(0.14) : YanTheme.brandRose.opacity(0.10)
+                        }
+                        if isFocused {
+                            return YanTheme.champagneGold.opacity(0.95)
+                        }
+                        return focusedOcclusionID == nil ? YanTheme.brandRose.opacity(0.92) : YanTheme.mauveAccent.opacity(0.90)
+                    }()
+
+                    let strokeColor: Color = {
+                        if isFocused { return YanTheme.brandRose }
+                        return focusedOcclusionID == nil ? YanTheme.brandRose : YanTheme.mauveAccent
+                    }()
+
                     RoundedRectangle(cornerRadius: 6)
-                        .fill(isRevealed ? Color.accentColor.opacity(0.12) : Color.accentColor.opacity(0.92))
+                        .fill(fillColor)
                         .overlay {
                             RoundedRectangle(cornerRadius: 6)
-                                .stroke(Color.accentColor, style: StrokeStyle(lineWidth: isRevealed ? 1.5 : 2))
+                                .stroke(strokeColor, style: StrokeStyle(lineWidth: isFocused ? 2.5 : 1.5))
                         }
                         .overlay {
-                            if !isRevealed {
-                                Text(rect.label.isEmpty ? "?" : rect.label)
-                                    .font(.caption.bold())
+                            if !showUnderlying {
+                                Text(isFocused ? "？考此處" : (focusedOcclusionID == nil ? (rect.label.isEmpty ? "?" : rect.label) : "—"))
+                                    .font(.caption2.bold())
                                     .foregroundStyle(.white)
                                     .lineLimit(1)
                                     .padding(.horizontal, 4)

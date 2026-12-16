@@ -128,6 +128,7 @@ struct FlashcardsStudyView: View {
                 cardFace(
                     badge: "正面",
                     text: card.term,
+                    morphology: card.phoneticOrMorphology,
                     imageFile: card.frontImageFile,
                     occlusions: card.occlusions,
                     revealOcclusions: false,
@@ -142,6 +143,7 @@ struct FlashcardsStudyView: View {
                 cardFace(
                     badge: "背面",
                     text: card.definition,
+                    morphology: card.phoneticOrMorphology,
                     imageFile: backImage,
                     occlusions: card.backImageFile == nil ? card.occlusions : [],
                     revealOcclusions: true,
@@ -205,6 +207,7 @@ struct FlashcardsStudyView: View {
     private func cardFace(
         badge: String,
         text: String,
+        morphology: String,
         imageFile: String?,
         occlusions: [OcclusionRect],
         revealOcclusions: Bool,
@@ -230,14 +233,24 @@ struct FlashcardsStudyView: View {
                 if hasText {
                     YanHitIconButton {
                         YanHaptics.selection()
-                        speechService.speak(text, languageCode: languageCode)
+                        speechService.speak(text, languageCode: languageCode, slow: false)
                     } label: {
                         Image(systemName: speechService.isSpeaking ? "speaker.wave.3.fill" : "speaker.wave.2.fill")
                             .font(.body.weight(.semibold))
                             .foregroundStyle(YanTheme.brandRose)
                             .symbolEffect(.pulse, isActive: speechService.isSpeaking)
                     }
-                    .accessibilityLabel("語音朗讀")
+                    .accessibilityLabel("正常語速朗讀")
+
+                    YanHitIconButton {
+                        YanHaptics.selection()
+                        speechService.speak(text, languageCode: languageCode, slow: true)
+                    } label: {
+                        Image(systemName: "tortoise.fill")
+                            .font(.subheadline)
+                            .foregroundStyle(YanTheme.mauveAccent)
+                    }
+                    .accessibilityLabel("慢速拆音朗讀")
                 }
 
                 if let customAudioFile {
@@ -289,9 +302,9 @@ struct FlashcardsStudyView: View {
 
             if hasText {
                 ViewThatFits(in: .vertical) {
-                    wordContentBlock(text: text, notes: notes, hasImage: hasImage)
+                    wordContentBlock(text: text, morphology: morphology, notes: notes, hasImage: hasImage)
                     ScrollView {
-                        wordContentBlock(text: text, notes: notes, hasImage: hasImage)
+                        wordContentBlock(text: text, morphology: morphology, notes: notes, hasImage: hasImage)
                     }
                     .frame(maxHeight: hasImage ? 150 : 260)
                 }
@@ -321,7 +334,7 @@ struct FlashcardsStudyView: View {
     }
 
     @ViewBuilder
-    private func wordContentBlock(text: String, notes: String?, hasImage: Bool) -> some View {
+    private func wordContentBlock(text: String, morphology: String, notes: String?, hasImage: Bool) -> some View {
         VStack(spacing: 8) {
             Text(text)
                 .font(
@@ -332,6 +345,17 @@ struct FlashcardsStudyView: View {
                 .multilineTextAlignment(.center)
                 .foregroundStyle(YanTheme.ink)
                 .frame(maxWidth: .infinity)
+
+            if !morphology.isEmpty {
+                Text(morphology)
+                    .font(.caption.weight(.medium))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(YanTheme.softSurface)
+                    .foregroundStyle(YanTheme.mauveAccent)
+                    .clipShape(Capsule())
+                    .multilineTextAlignment(.center)
+            }
 
             if let notes {
                 Text(notes)

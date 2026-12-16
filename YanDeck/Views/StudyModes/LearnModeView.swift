@@ -150,6 +150,10 @@ struct LearnModeView: View {
         return Button {
             guard selectedOptionID == nil else { return }
             selectedOptionID = option.id
+            if let card = cards.first(where: { $0.id == question.cardID }) {
+                FSRSEngine.applyQuizOutcome(isCorrect: isCorrect, to: card)
+                try? modelContext.save()
+            }
             if isCorrect {
                 YanHaptics.success()
                 correctCount += 1

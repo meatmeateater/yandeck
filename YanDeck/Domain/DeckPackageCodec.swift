@@ -33,6 +33,10 @@ struct YanDeckCardPayload: Codable {
     let srsIntervalDays: Double
     let srsEaseFactor: Double
     let nextReviewAt: Date
+    let fsrsStability: Double?
+    let fsrsDifficulty: Double?
+    let lastReviewedAt: Date?
+    let phoneticOrMorphology: String?
 }
 
 struct YanDeckArchivePayload: Codable {
@@ -156,7 +160,11 @@ enum DeckPackageCodec {
                     srsRepetition: card.srsRepetition,
                     srsIntervalDays: card.srsIntervalDays,
                     srsEaseFactor: card.srsEaseFactor,
-                    nextReviewAt: card.nextReviewAt
+                    nextReviewAt: card.nextReviewAt,
+                    fsrsStability: card.fsrsStability,
+                    fsrsDifficulty: card.fsrsDifficulty,
+                    lastReviewedAt: card.lastReviewedAt,
+                    phoneticOrMorphology: card.phoneticOrMorphology
                 )
             )
         }
@@ -250,6 +258,10 @@ enum DeckPackageCodec {
                 srsIntervalDays: payload.srsIntervalDays,
                 srsEaseFactor: payload.srsEaseFactor,
                 nextReviewAt: payload.nextReviewAt,
+                fsrsStability: payload.fsrsStability ?? payload.srsIntervalDays,
+                fsrsDifficulty: payload.fsrsDifficulty ?? 5.0,
+                lastReviewedAt: payload.lastReviewedAt,
+                phoneticOrMorphology: payload.phoneticOrMorphology ?? "",
                 studySet: newSet
             )
             context.insert(card)

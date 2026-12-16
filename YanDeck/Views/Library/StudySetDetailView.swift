@@ -149,11 +149,13 @@ struct StudySetDetailView: View {
             OCRScannerSheet(mode: .batchCreate { drafts in
                 var nextOrder = (studySet.cards.map(\.sortOrder).max() ?? -1) + 1
                 for draft in drafts {
+                    let morph = MedicalMorphologyAnalyzer.analyze(draft.term)?.formattedSummary ?? ""
                     let card = Flashcard(
                         term: draft.term,
                         definition: draft.definition,
                         notes: draft.notes,
                         sortOrder: nextOrder,
+                        phoneticOrMorphology: morph,
                         studySet: studySet
                     )
                     nextOrder += 1
@@ -181,6 +183,8 @@ struct StudySetDetailView: View {
                 TestModeView(studySet: studySet, cards: activeCards)
             case .srs:
                 SRSReviewView(targetStudySet: studySet, showDismissButton: true)
+            case .smartCoach:
+                SmartCoachSessionView(targetStudySet: studySet, showDismissButton: true)
             }
         }
     }
@@ -235,17 +239,32 @@ struct StudySetDetailView: View {
                 Toggle("只練習星號重點卡片（\(studySet.starredCards.count) 張）", isOn: $starredOnly)
                     .font(.subheadline)
 
-                Button {
-                    YanHaptics.selection()
-                    activeStudyMode = .flashcards
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "book.pages.fill")
-                        Text("開始經典翻卡")
+                HStack(spacing: 10) {
+                    Button {
+                        YanHaptics.selection()
+                        activeStudyMode = .smartCoach
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "sparkles")
+                            Text("今日智慧練習")
+                        }
                     }
+                    .buttonStyle(YanPrimaryButtonStyle())
+                    .disabled(studySet.cards.isEmpty)
+
+                    Button {
+                        YanHaptics.selection()
+                        activeStudyMode = .flashcards
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "book.pages.fill")
+                            Text("自由翻書")
+                        }
+                    }
+                    .buttonStyle(YanSecondaryButtonStyle())
+                    .fixedSize(horizontal: true, vertical: false)
+                    .disabled(activeCards.isEmpty)
                 }
-                .buttonStyle(YanPrimaryButtonStyle())
-                .disabled(activeCards.isEmpty)
             }
             .padding(.vertical, 4)
         }
@@ -256,8 +275,8 @@ struct StudySetDetailView: View {
         Section("更多記憶與測驗模式") {
             LazyVGrid(columns: bentoColumns, spacing: 10) {
                 bentoModeCard(
-                    title: "間隔記憶",
-                    subtitle: "到期 \(studySet.dueCards().count) 張",
+                    title: "FSRS 記憶",
+                    subtitle: "到期 \(FSRSEngine.buildDailyQueue(from: studySet.sortedCards).combinedQueue.count) 張",
                     icon: "brain.head.profile",
                     color: YanTheme.mauveAccent,
                     disabled: studySet.cards.isEmpty

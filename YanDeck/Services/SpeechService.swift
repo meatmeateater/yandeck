@@ -9,13 +9,14 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
     private let synthesizer = AVSpeechSynthesizer()
     var isSpeaking = false
     var speechRate: Float = AVSpeechUtteranceDefaultSpeechRate
+    static let slowMedicalRate: Float = 0.34
 
     override init() {
         super.init()
         synthesizer.delegate = self
     }
 
-    func speak(_ text: String, languageCode: String) {
+    func speak(_ text: String, languageCode: String, slow: Bool = false) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
@@ -25,7 +26,8 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
         let utterance = AVSpeechUtterance(string: trimmed)
         utterance.voice = AVSpeechSynthesisVoice(language: languageCode)
             ?? AVSpeechSynthesisVoice(language: "en-US")
-        utterance.rate = min(max(speechRate, AVSpeechUtteranceMinimumSpeechRate), AVSpeechUtteranceMaximumSpeechRate)
+        let targetRate = slow ? Self.slowMedicalRate : speechRate
+        utterance.rate = min(max(targetRate, AVSpeechUtteranceMinimumSpeechRate), AVSpeechUtteranceMaximumSpeechRate)
         isSpeaking = true
         synthesizer.speak(utterance)
     }

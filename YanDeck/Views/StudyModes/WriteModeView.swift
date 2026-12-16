@@ -210,9 +210,13 @@ struct WriteModeView: View {
     }
 
     private func checkAnswer() {
-        let expected = writableCards[currentIndex].trimmedTerm
-        let ok = QuizEngine.evaluateWrittenAnswer(userAnswer: userInput, expectedTerm: expected)
+        let snapshot = writableCards[currentIndex]
+        let ok = QuizEngine.evaluateWrittenAnswer(userAnswer: userInput, expectedTerm: snapshot.trimmedTerm)
         submittedResult = ok
+        if let card = cards.first(where: { $0.id == snapshot.id }) {
+            FSRSEngine.applyQuizOutcome(isCorrect: ok, to: card)
+            try? modelContext.save()
+        }
         if ok {
             YanHaptics.success()
             correctCount += 1

@@ -11,10 +11,12 @@ struct SRSReviewView: View {
     @Query(sort: \Flashcard.nextReviewAt) private var allCards: [Flashcard]
 
     @State private var queue: [Flashcard] = []
+    @State private var dailySummary: DailyQueueResult?
     @State private var currentIndex = 0
     @State private var isFlipped = false
     @State private var reviewedCount = 0
     @State private var goodOrEasyCount = 0
+    @State private var smoothedMessage: String?
     @State private var sessionStart = Date()
 
     init(targetStudySet: StudySet? = nil, showDismissButton: Bool = false) {
@@ -27,17 +29,25 @@ struct SRSReviewView: View {
             VStack(spacing: 16) {
                 if queue.isEmpty {
                     ContentUnavailableView(
-                        "今日到期卡片已全部複習完成！",
+                        "今日 FSRS 複習已完成！",
                         systemImage: "sparkles",
-                        description: Text("目前沒有到期的間隔記憶卡片。你可以回到「學習集」繼續探索或重新整理。")
+                        description: Text("目前沒有到期的記憶卡片，新詞也已達今日上限。你可以回到「學習集」使用翻書模式自由瀏覽。")
                     )
-                    Button("重新檢查到期卡片") {
+                    Button("重新檢查佇列") {
                         loadDueQueue()
                     }
                     .buttonStyle(YanSecondaryButtonStyle())
                 } else if currentIndex >= queue.count {
                     finishedView
                 } else {
+                    if let dailySummary, dailySummary.needsBacklogSmoothing && currentIndex == 0 {
+                        backlogShieldBanner(count: dailySummary.dueReviews.count)
+                    }
+                    if let smoothedMessage {
+                        Text(smoothedMessage)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(YanTheme.berrySuccess)
+                    }
                     headerView
                     cardArea
                     if isFlipped {
@@ -55,7 +65,7 @@ struct SRSReviewView: View {
             }
             .padding()
             .background(YanTheme.canvasGradient.ignoresSafeArea())
-            .navigationTitle(targetStudySet?.title ?? "今日間隔複習")
+            .navigationTitle(targetStudySet?.title ?? "FSRS 間隔記憶")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if showDismissButton {
@@ -69,6 +79,35 @@ struct SRSReviewView: View {
                 loadDueQueue()
             }
         }
+    }
+
+    private func backlogShieldBanner(count: Int) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "shield.lefthalf.filled")
+                .foregroundStyle(YanTheme.apricotWarm)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("累積了 \(count) 張待複習卡片")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(YanTheme.ink)
+                Text("防棄坑護盾可將超量卡片平滑攤提至未來 5 天")
+                    .font(.caption2)
+                    .foregroundStyle(YanTheme.mutedInk)
+            }
+            Spacer()
+            Button("一鍵攤提") {
+                let source = targetStudySet?.sortedCards ?? allCards
+                let moved = FSRSEngine.smoothOverdueBacklog(cards: source)
+                try? modelContext.save()
+                YanHaptics.success()
+                smoothedMessage = "已平滑延後 \(moved) 張積欠卡片至未來 5 天。"
+                loadDueQueue()
+            }
+            .buttonStyle(YanPagePillButtonStyle(isHighlighted: true, highlightColor: YanTheme.apricotWarm))
+        }
+        .padding(10)
+        .background(YanTheme.cardSurface)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(YanTheme.apricotWarm.opacity(0.4), lineWidth: 1))
     }
 
     private var headerView: some View {
@@ -96,6 +135,7 @@ struct SRSReviewView: View {
             srsCardFace(
                 badge: "正面",
                 text: card.term,
+                morphology: card.phoneticOrMorphology,
                 imageFile: card.frontImageFile,
                 occlusions: card.occlusions,
                 revealOcclusions: false,
@@ -108,6 +148,7 @@ struct SRSReviewView: View {
             srsCardFace(
                 badge: "背面",
                 text: card.definition,
+                morphology: card.phoneticOrMorphology,
                 imageFile: backImage,
                 occlusions: card.backImageFile == nil ? card.occlusions : [],
                 revealOcclusions: true,
@@ -135,6 +176,7 @@ struct SRSReviewView: View {
     private func srsCardFace(
         badge: String,
         text: String,
+        morphology: String,
         imageFile: String?,
         occlusions: [OcclusionRect],
         revealOcclusions: Bool,
@@ -142,8 +184,8 @@ struct SRSReviewView: View {
         languageCode: String,
         customAudioFile: String?
     ) -> some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 6) {
+        VStack(spacing: 12) {
+            HStack(spacing: 4) {
                 Text(badge)
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 10)
@@ -154,12 +196,22 @@ struct SRSReviewView: View {
 
                 if !text.isEmpty {
                     YanHitIconButton {
-                        SpeechService.shared.speak(text, languageCode: languageCode)
+                        SpeechService.shared.speak(text, languageCode: languageCode, slow: false)
                     } label: {
                         Image(systemName: "speaker.wave.2.fill")
                             .font(.body.weight(.semibold))
                             .foregroundStyle(YanTheme.brandRose)
                     }
+                    .accessibilityLabel("正常語速朗讀")
+
+                    YanHitIconButton {
+                        SpeechService.shared.speak(text, languageCode: languageCode, slow: true)
+                    } label: {
+                        Image(systemName: "tortoise.fill")
+                            .font(.subheadline)
+                            .foregroundStyle(YanTheme.mauveAccent)
+                    }
+                    .accessibilityLabel("慢速拆音朗讀")
                 }
 
                 if let customAudioFile {
@@ -199,6 +251,17 @@ struct SRSReviewView: View {
                     .multilineTextAlignment(.center)
             }
 
+            if !morphology.isEmpty {
+                Text(morphology)
+                    .font(.caption.weight(.medium))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(YanTheme.softSurface)
+                    .foregroundStyle(YanTheme.mauveAccent)
+                    .clipShape(Capsule())
+                    .multilineTextAlignment(.center)
+            }
+
             if let notes {
                 Text(notes)
                     .font(.callout)
@@ -217,7 +280,7 @@ struct SRSReviewView: View {
     }
 
     private func srsButtonsBar(for card: Flashcard) -> some View {
-        let state = SRSState(card: card)
+        let state = FSRSState(card: card)
         return HStack(spacing: 8) {
             ForEach(SRSRating.allCases) { rating in
                 Button {
@@ -227,7 +290,7 @@ struct SRSReviewView: View {
                         Text(rating.title)
                             .font(.subheadline.weight(.bold))
                             .lineLimit(1)
-                        Text(SRSEngine.intervalLabel(for: rating, state: state))
+                        Text(FSRSEngine.intervalLabel(for: rating, state: state))
                             .font(.caption2)
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
@@ -260,7 +323,7 @@ struct SRSReviewView: View {
             Image(systemName: "brain.head.profile")
                 .font(.system(size: 54))
                 .foregroundStyle(YanTheme.brandRose)
-            Text("今日間隔記憶已完成！")
+            Text("今日 FSRS 記憶已完成！")
                 .font(.title.bold())
                 .foregroundStyle(YanTheme.ink)
             Text("本次共複習 \(reviewedCount) 張卡片")
@@ -274,12 +337,10 @@ struct SRSReviewView: View {
     }
 
     private func loadDueQueue() {
-        let now = Date()
-        if let targetStudySet {
-            queue = targetStudySet.dueCards(asOf: now)
-        } else {
-            queue = allCards.filter { $0.nextReviewAt <= now }
-        }
+        let source = targetStudySet?.sortedCards ?? allCards
+        let result = FSRSEngine.buildDailyQueue(from: source)
+        dailySummary = result
+        queue = result.combinedQueue
         currentIndex = 0
         isFlipped = false
         reviewedCount = 0
@@ -289,7 +350,7 @@ struct SRSReviewView: View {
 
     private func submitRating(_ rating: SRSRating, for card: Flashcard) {
         YanHaptics.selection()
-        SRSEngine.apply(rating: rating, to: card)
+        FSRSEngine.apply(rating: rating, to: card)
         reviewedCount += 1
         if rating == .good || rating == .easy {
             goodOrEasyCount += 1

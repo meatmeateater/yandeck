@@ -6,8 +6,7 @@ struct RootTabView: View {
     @State private var selectedTab = 0
 
     private var dueCount: Int {
-        let now = Date()
-        return flashcards.filter { $0.nextReviewAt <= now }.count
+        FSRSEngine.buildDailyQueue(from: flashcards).combinedQueue.count
     }
 
     var body: some View {
@@ -18,7 +17,7 @@ struct RootTabView: View {
                 }
                 .tag(0)
 
-            SRSReviewView()
+            SmartCoachSessionView()
                 .tabItem {
                     Label("今日複習", systemImage: "clock.arrow.circlepath")
                 }

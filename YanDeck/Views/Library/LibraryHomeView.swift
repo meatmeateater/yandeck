@@ -17,6 +17,7 @@ struct LibraryHomeView: View {
     @State private var showPackageImporter = false
     @State private var importResultMessage: String?
     @State private var showFolderTagManager = false
+    @State private var showCuratedCatalog = false
     @State private var setPendingDeletion: StudySet?
     @State private var navigationPath: [StudySet] = []
 
@@ -32,9 +33,13 @@ struct LibraryHomeView: View {
         }
     }
 
+    private var dailyQueue: DailyQueueResult {
+        let all = studySets.flatMap(\.cards)
+        return FSRSEngine.buildDailyQueue(from: all)
+    }
+
     private var dueCount: Int {
-        let now = Date()
-        return studySets.reduce(0) { $0 + $1.dueCards(asOf: now).count }
+        dailyQueue.combinedQueue.count
     }
 
     var body: some View {
@@ -55,10 +60,10 @@ struct LibraryHomeView: View {
                                     .clipShape(RoundedRectangle(cornerRadius: 12))
 
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("今日待複習卡片：\(dueCount) 張")
+                                    Text("今日智慧練習：\(dueCount) 張")
                                         .font(.headline)
                                         .foregroundStyle(YanTheme.ink)
-                                    Text("點擊立即前往間隔複習")
+                                    Text("到期複習 \(dailyQueue.dueReviews.count) · 新詞 \(dailyQueue.newCardsForToday.count)（每日上限 \(dailyQueue.dailyNewLimit)）")
                                         .font(.caption)
                                         .foregroundStyle(YanTheme.mutedInk)
                                 }
@@ -86,11 +91,20 @@ struct LibraryHomeView: View {
 
                 Section {
                     if filteredSets.isEmpty {
-                        ContentUnavailableView(
-                            "尚無符合的學習集",
-                            systemImage: "rectangle.stack.badge.plus",
-                            description: Text("點擊右上角「+」建立你的第一個圖片單字卡學習集。")
-                        )
+                        VStack(spacing: 12) {
+                            ContentUnavailableView(
+                                "尚無符合的學習集",
+                                systemImage: "rectangle.stack.badge.plus",
+                                description: Text("點擊右上角「+」建立你的第一個圖片單字卡學習集，或匯入免費多益／醫學詞庫。")
+                            )
+                            Button {
+                                showCuratedCatalog = true
+                            } label: {
+                                Label("探索免費多益 / 醫學詞庫館", systemImage: "books.vertical.fill")
+                            }
+                            .buttonStyle(YanSecondaryButtonStyle())
+                        }
+                        .padding(.vertical, 8)
                     } else {
                         ForEach(filteredSets) { set in
                             NavigationLink(value: set) {
@@ -127,6 +141,11 @@ struct LibraryHomeView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button {
+                            showCuratedCatalog = true
+                        } label: {
+                            Label("免費多益 / 醫學詞庫館", systemImage: "books.vertical.fill")
+                        }
+                        Button {
                             showNewSetSheet = true
                         } label: {
                             Label("建立新學習集", systemImage: "plus.rectangle.on.folder")
@@ -159,6 +178,9 @@ struct LibraryHomeView: View {
             }
             .sheet(isPresented: $showFolderTagManager) {
                 FolderTagManageSheet()
+            }
+            .sheet(isPresented: $showCuratedCatalog) {
+                CuratedCatalogSheet()
             }
             .confirmationDialog(
                 "確定刪除學習集「\(setPendingDeletion?.title ?? "")」？",

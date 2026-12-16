@@ -17,6 +17,11 @@ struct StatsAndSettingsView: View {
         return Calendar.current.date(bySettingHour: h, minute: m, second: 0, of: Date()) ?? Date()
     }()
     @State private var notificationStatusMessage: String?
+    @State private var resignReminderEnabled = UserDefaults.standard.bool(forKey: NotificationService.resignReminderEnabledKey)
+    @State private var resignStatusMessage: String?
+
+    @State private var dailyNewLimit = FSRSEngine.configuredDailyNewLimit
+    @State private var targetRetention = FSRSEngine.configuredTargetRetention
 
     @State private var byokEndpoint = UserDefaults.standard.string(forKey: OptionalEndpointCardGenerator.endpointKey) ?? ""
     @State private var byokKey = UserDefaults.standard.string(forKey: OptionalEndpointCardGenerator.apiKeyStorageKey) ?? ""
@@ -31,6 +36,20 @@ struct StatsAndSettingsView: View {
 
     private var streakSummary: StreakSummary {
         StreakCalculator.calculate(sessions: sessions.map(SessionSnapshot.init))
+    }
+
+    private var activeRecallAccuracyText: String {
+        let recallSessions = sessions.filter { $0.mode.isActiveRecallMode && $0.totalCards > 0 }
+        let total = recallSessions.reduce(0) { $0 + $1.totalCards }
+        guard total > 0 else { return "尚無測驗" }
+        let correct = recallSessions.reduce(0) { $0 + $1.correctCards }
+        let ratio = Double(correct) / Double(total)
+        let pct = Int((ratio * 100.0).rounded())
+        return "\(pct)%"
+    }
+
+    private var longTermStableCount: Int {
+        FSRSEngine.longTermStableCount(in: flashcards)
     }
 
     private var masteryStats: [(label: String, count: Int, color: Color)] {
@@ -50,6 +69,7 @@ struct StatsAndSettingsView: View {
                 streakHeroSection
                 weeklyChartSection
                 masterySection
+                fsrsScheduleSection
                 reminderSection
                 backupAndSyncSection
                 optionalAISection
@@ -79,14 +99,20 @@ struct StatsAndSettingsView: View {
     }
 
     private var streakHeroSection: some View {
-        Section("學習連續打卡與總覽") {
+        Section {
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                statTile(title: "長期穩定詞 (≥21天)", value: "\(longTermStableCount) 張", icon: "brain.head.profile", color: YanTheme.brandRose)
+                statTile(title: "主動提取正確率", value: activeRecallAccuracyText, icon: "checkmark.seal.fill", color: YanTheme.berrySuccess)
                 statTile(title: "目前連續天數", value: "\(streakSummary.currentStreakDays) 天", icon: "flame.fill", color: YanTheme.apricotWarm)
                 statTile(title: "最長連續紀錄", value: "\(streakSummary.longestStreakDays) 天", icon: "trophy.fill", color: YanTheme.champagneGold)
                 statTile(title: "累計複習張數", value: "\(streakSummary.totalCardsStudied) 張", icon: "rectangle.stack.fill", color: YanTheme.mauveAccent)
-                statTile(title: "平均答對率", value: "\(streakSummary.averageAccuracyPercent)%", icon: "checkmark.seal.fill", color: YanTheme.berrySuccess)
+                statTile(title: "含翻卡總平均率", value: "\(streakSummary.averageAccuracyPercent)%", icon: "chart.bar.fill", color: YanTheme.mutedInk)
             }
             .padding(.vertical, 4)
+        } header: {
+            Text("真實記憶成效與連續紀錄")
+        } footer: {
+            Text("「主動提取正確率」僅統計今日智慧練習、間隔複習、選擇題、拼寫與小考，不把純翻看或配對計為已記住。")
         }
         .listRowBackground(YanTheme.cardSurface)
     }
@@ -149,6 +175,37 @@ struct StatsAndSettingsView: View {
         .listRowBackground(YanTheme.cardSurface)
     }
 
+    private var fsrsScheduleSection: some View {
+        Section {
+            Stepper(value: $dailyNewLimit, in: 5...50, step: 5) {
+                HStack {
+                    Text("每日新詞釋放上限")
+                    Spacer()
+                    Text("\(dailyNewLimit) 張")
+                        .foregroundStyle(YanTheme.brandRose)
+                        .bold()
+                }
+            }
+            .onChange(of: dailyNewLimit) { _, newValue in
+                FSRSEngine.configuredDailyNewLimit = newValue
+            }
+
+            Picker("FSRS 目標記憶留存率", selection: $targetRetention) {
+                Text("85%（較輕鬆）").tag(0.85)
+                Text("90%（標準推薦）").tag(0.90)
+                Text("95%（考前衝刺）").tag(0.95)
+            }
+            .onChange(of: targetRetention) { _, newValue in
+                FSRSEngine.configuredTargetRetention = newValue
+            }
+        } header: {
+            Text("FSRS 記憶引擎排程")
+        } footer: {
+            Text("限制每日新詞數量可避免第 3~5 天複習量雪崩；考多益或醫學解剖前可將目標留存率調高至 95%。")
+        }
+        .listRowBackground(YanTheme.cardSurface)
+    }
+
     private var reminderSection: some View {
         Section {
             Toggle("開啟每日複習本機提醒", isOn: $reminderEnabled)
@@ -173,8 +230,26 @@ struct StatsAndSettingsView: View {
                     .font(.caption)
                     .foregroundStyle(YanTheme.mutedInk)
             }
+
+            Toggle("免費 Apple ID 每 6 天重簽提醒", isOn: $resignReminderEnabled)
+                .onChange(of: resignReminderEnabled) { _, enabled in
+                    if enabled {
+                        scheduleSixDayResignReminder()
+                    } else {
+                        NotificationService.cancelSixDayResignReminder()
+                        resignStatusMessage = "已關閉免費憑證重簽提醒"
+                    }
+                }
+
+            if let resignStatusMessage {
+                Text(resignStatusMessage)
+                    .font(.caption)
+                    .foregroundStyle(YanTheme.mutedInk)
+            }
         } header: {
-            Text("每日學習提醒（$0 本機排程）")
+            Text("每日與簽章本機提醒（$0 排程）")
+        } footer: {
+            Text("使用免費 Apple ID 側載時，憑證每 7 天需以 Xcode / Sideloadly 重新簽章；建議同時搭配匯出 .yandeck 檔保障資料安全。")
         }
         .listRowBackground(YanTheme.cardSurface)
     }
@@ -294,6 +369,20 @@ struct StatsAndSettingsView: View {
                 } else {
                     reminderEnabled = false
                     notificationStatusMessage = "未取得通知權限，請至 iOS 設定開啟通知。"
+                }
+            }
+        }
+    }
+
+    private func scheduleSixDayResignReminder() {
+        Task {
+            let ok = await NotificationService.scheduleSixDayResignReminder()
+            await MainActor.run {
+                if ok {
+                    resignStatusMessage = "已設定每 6 天提醒重簽憑證與備份 .yandeck"
+                } else {
+                    resignReminderEnabled = false
+                    resignStatusMessage = "未取得通知權限，請至 iOS 設定開啟通知。"
                 }
             }
         }

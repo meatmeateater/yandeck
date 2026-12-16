@@ -316,6 +316,11 @@ struct TestModeView: View {
     private func submitExam() {
         let graded = QuizEngine.gradeTestExam(questions: questions, answers: answers)
         result = graded
+        for item in graded.items {
+            if let card = cards.first(where: { $0.id == item.question.cardID }) {
+                FSRSEngine.applyQuizOutcome(isCorrect: item.isCorrect, to: card)
+            }
+        }
         YanHaptics.success()
         let duration = max(1, Int(Date().timeIntervalSince(sessionStart)))
         modelContext.insert(

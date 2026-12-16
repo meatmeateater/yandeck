@@ -8,6 +8,7 @@ enum StudyModeType: String, Codable, CaseIterable, Identifiable {
     case match = "match"
     case test = "test"
     case srs = "srs"
+    case smartCoach = "smartCoach"
 
     var id: String { rawValue }
 
@@ -19,7 +20,13 @@ enum StudyModeType: String, Codable, CaseIterable, Identifiable {
         case .match: return "配對"
         case .test: return "小考"
         case .srs: return "間隔記憶"
+        case .smartCoach: return "智慧練習"
         }
+    }
+
+    /// Distinguishes genuine active recall from passive browsing / short-term spatial match games.
+    var isActiveRecallMode: Bool {
+        self != .flashcards && self != .match
     }
 }
 
