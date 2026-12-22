@@ -63,7 +63,7 @@ final class MedicalAndClozeTests: XCTestCase {
         let context = container.mainContext
 
         let toeicSet = try CuratedDeckCatalog.importPack(id: "toeic-business-core", into: context, mediaStore: store)
-        XCTAssertEqual(toeicSet.cards.count, 15)
+        XCTAssertEqual(toeicSet.cards.count, 50)
         XCTAssertTrue(toeicSet.cards.contains(where: { ClozeSentenceEngine.makeCloze(term: $0.term, sentence: $0.notes) != nil }))
 
         let medSet = try CuratedDeckCatalog.importPack(id: "medical-roots-anatomy", into: context, mediaStore: store)
@@ -75,5 +75,57 @@ final class MedicalAndClozeTests: XCTestCase {
             XCTAssertNotNil(card.frontImageFile)
             XCTAssertGreaterThanOrEqual(card.occlusions.count, 3)
         }
+    }
+
+    @MainActor
+    func testBuiltInTOEICVocabularyHas300UniqueClozeReadyCardsAndSeedsIdempotently() throws {
+        let decks = BuiltInTOEICVocabulary.allDecks
+        XCTAssertEqual(decks.count, 6)
+
+        let allEntries = decks.flatMap(\.entries)
+        XCTAssertEqual(allEntries.count, 300)
+
+        var seenTerms: Set<String> = []
+        var duplicateTerms: [String] = []
+        var clozeFailures: [String] = []
+
+        for entry in allEntries {
+            XCTAssertFalse(entry.term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            XCTAssertFalse(entry.definition.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            XCTAssertFalse(entry.posAndUsage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            XCTAssertFalse(entry.exampleSentence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+            let normalized = entry.term.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if !seenTerms.insert(normalized).inserted {
+                duplicateTerms.append(entry.term)
+            }
+            if ClozeSentenceEngine.makeCloze(term: entry.term, sentence: entry.exampleSentence) == nil {
+                clozeFailures.append("\(entry.term): \(entry.exampleSentence)")
+            }
+        }
+
+        XCTAssertTrue(duplicateTerms.isEmpty, "Duplicate TOEIC terms found: \(duplicateTerms)")
+        XCTAssertEqual(seenTerms.count, 300)
+        XCTAssertTrue(clozeFailures.isEmpty, "Cloze failed for terms: \(clozeFailures)")
+
+        let schema = Schema([Folder.self, Tag.self, StudySet.self, Flashcard.self, StudySession.self])
+        let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
+        let container = try ModelContainer(for: schema, configurations: [config])
+        let context = container.mainContext
+
+        let suiteName = "YanDeckTOEICSeedTest-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        StarterDeckSeeder.seedBuiltInTOEICDecksIfNeeded(context: context, userDefaults: defaults)
+        StarterDeckSeeder.seedBuiltInTOEICDecksIfNeeded(context: context, userDefaults: defaults)
+
+        let seededSets = try context.fetch(FetchDescriptor<StudySet>())
+        let seededCards = try context.fetch(FetchDescriptor<Flashcard>())
+        XCTAssertEqual(seededSets.count, 6)
+        XCTAssertEqual(seededCards.count, 300)
+
+        let queue = FSRSEngine.buildDailyQueue(from: seededCards, dailyNewLimit: 15)
+        XCTAssertEqual(queue.combinedQueue.count, 15)
     }
 }

@@ -13,16 +13,17 @@ struct CuratedPackInfo: Identifiable {
 }
 
 enum CuratedDeckCatalog {
-    static let allPacks: [CuratedPackInfo] = [
+    static let allPacks: [CuratedPackInfo] = BuiltInTOEICVocabulary.allDecks.map { deck in
         CuratedPackInfo(
-            id: "toeic-business-core",
-            title: "多益 TOEIC 高頻商務核心詞",
-            subtitle: "專攻 Part 5 語境填空與商務聽讀，每張皆含詞性與職場例句（支援自動挖空測驗）。",
-            category: "多益商務",
-            cardCount: 15,
-            tags: ["多益 Part 5", "商務語境"],
-            accentHex: "#C85278"
-        ),
+            id: deck.id,
+            title: deck.title,
+            subtitle: deck.subtitle,
+            category: BuiltInTOEICVocabulary.folderName,
+            cardCount: deck.entries.count,
+            tags: ["多益高頻", deck.tagName],
+            accentHex: deck.accentHex
+        )
+    } + [
         CuratedPackInfo(
             id: "medical-roots-anatomy",
             title: "醫學核心字根與臨床解剖圖譜",
@@ -84,45 +85,33 @@ enum CuratedDeckCatalog {
         )
         context.insert(studySet)
 
-        switch id {
-        case "toeic-business-core":
-            insertTOEICCards(into: studySet, context: context)
-        case "medical-roots-anatomy":
-            insertMedicalCards(into: studySet, context: context, mediaStore: mediaStore)
-        default:
-            insertAcademicCards(into: studySet, context: context)
+        if let toeicDeck = BuiltInTOEICVocabulary.allDecks.first(where: { $0.id == id }) {
+            insertBuiltInTOEICCards(from: toeicDeck, into: studySet, context: context)
+        } else {
+            switch id {
+            case "medical-roots-anatomy":
+                insertMedicalCards(into: studySet, context: context, mediaStore: mediaStore)
+            default:
+                insertAcademicCards(into: studySet, context: context)
+            }
         }
 
         try context.save()
         return studySet
     }
 
-    private static func insertTOEICCards(into studySet: StudySet, context: ModelContext) {
-        let items: [(String, String, String, String)] = [
-            ("comply", "遵守、服從（規定）", "[v. 動詞] 常搭配介系詞 with", "All contractors must comply with the revised safety regulations."),
-            ("tentative", "暫定的、初步的", "[adj. 形容詞] 行程／方案尚未定案", "We have scheduled a tentative meeting for next Tuesday morning."),
-            ("reimburse", "報銷、補償費用", "[v. 動詞] 差旅費核銷高頻字", "The accounting department will reimburse employees for travel expenses."),
-            ("stipulate", "明文規定、約定", "[v. 動詞] 合約條款常用字", "The lease contract stipulates that rent is due on the first day."),
-            ("discrepancy", "差異、不符之處", "[n. 名詞] 帳目／庫存核對常考", "Auditors discovered a discrepancy between the invoice and the receipt."),
-            ("itinerary", "行程表、旅行路線", "[n. 名詞] 出差與會議規劃", "Please review the finalized travel itinerary before boarding."),
-            ("mandatory", "強制性的、必備的", "[adj. 形容詞] 同義 required", "Attendance at the annual compliance seminar is mandatory for all staff."),
-            ("procurement", "採購、取得", "[n. 名詞] 供應鏈與採購部門", "Ms. Lin oversees raw material procurement for the Taipei plant."),
-            ("subsequent", "隨後的、接下來的", "[adj. 形容詞] 常與 to 連用", "Subsequent updates to the software will be released next quarter."),
-            ("viable", "可行的、能運作的", "[adj. 形容詞] 企劃評估常用", "Expanding into remote diagnostics appears to be a viable strategy."),
-            ("delegate", "委派任務；代表", "[v./n.] 管理學與會議常見", "Effective managers know how to delegate urgent tasks to team leads."),
-            ("consolidate", "合併、整合、鞏固", "[v. 動詞] 財務與部門整併", "The firm plans to consolidate three regional warehouses into one hub."),
-            ("fluctuate", "波動、起伏不定", "[v. 動詞] 價格與匯率趨勢", "Quarterly shipping costs tend to fluctuate depending on fuel prices."),
-            ("expedite", "加速辦理、催促", "[v. 動詞] 急件出貨必考", "Paying an extra fee will expedite customs clearance for your parcel."),
-            ("adjacent", "鄰近的、毗連的", "[adj. 形容詞] 常接介系詞 to", "The conference center is located adjacent to the main train station.")
-        ]
-
-        for (idx, item) in items.enumerated() {
+    private static func insertBuiltInTOEICCards(
+        from deck: BuiltInTOEICDeck,
+        into studySet: StudySet,
+        context: ModelContext
+    ) {
+        for (idx, entry) in deck.entries.enumerated() {
             let card = Flashcard(
-                term: item.0,
-                definition: item.1,
-                notes: item.3,
+                term: entry.term,
+                definition: entry.definition,
+                notes: entry.exampleSentence,
                 sortOrder: idx,
-                phoneticOrMorphology: item.2,
+                phoneticOrMorphology: entry.posAndUsage,
                 studySet: studySet
             )
             context.insert(card)

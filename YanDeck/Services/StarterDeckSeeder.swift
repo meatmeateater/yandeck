@@ -6,6 +6,7 @@ enum StarterDeckSeeder {
     private static let seededKey = "yandeck.didSeedStarterDeck.v1"
     private static let upgradedVisualsKey = "yandeck.didUpgradeStarterVisuals.v2"
     private static let upgradedPaletteKey = "yandeck.didUpgradePalette.v3"
+    private static let seededBuiltInTOEICKey = "yandeck.didSeedBuiltInTOEIC.v1"
 
     static func seedIfNeeded(context: ModelContext) {
         let alreadySeeded = UserDefaults.standard.bool(forKey: seededKey)
@@ -110,6 +111,22 @@ enum StarterDeckSeeder {
         UserDefaults.standard.set(true, forKey: seededKey)
         UserDefaults.standard.set(true, forKey: upgradedVisualsKey)
         UserDefaults.standard.set(true, forKey: upgradedPaletteKey)
+    }
+
+    static func seedBuiltInTOEICDecksIfNeeded(
+        context: ModelContext,
+        userDefaults: UserDefaults = .standard
+    ) {
+        guard !userDefaults.bool(forKey: seededBuiltInTOEICKey) else { return }
+
+        let existingSets = (try? context.fetch(FetchDescriptor<StudySet>())) ?? []
+        let existingTitles = Set(existingSets.map(\.title))
+
+        for deck in BuiltInTOEICVocabulary.allDecks where !existingTitles.contains(deck.title) {
+            _ = try? CuratedDeckCatalog.importPack(id: deck.id, into: context)
+        }
+
+        userDefaults.set(true, forKey: seededBuiltInTOEICKey)
     }
 
     static func upgradeStarterVisualsIfNeeded(context: ModelContext) {

@@ -22,6 +22,7 @@ struct YanDeckApp: App {
             StarterDeckSeeder.seedIfNeeded(context: modelContainer.mainContext)
             StarterDeckSeeder.upgradeStarterVisualsIfNeeded(context: modelContainer.mainContext)
             StarterDeckSeeder.upgradePaletteIfNeeded(context: modelContainer.mainContext)
+            StarterDeckSeeder.seedBuiltInTOEICDecksIfNeeded(context: modelContainer.mainContext)
             WidgetSnapshotStore.refreshSnapshot(context: modelContainer.mainContext)
         } catch {
             fatalError("無法初始化 YanDeck SwiftData 容器：\(error)")

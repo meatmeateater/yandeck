@@ -54,14 +54,25 @@ struct CuratedCatalogSheet: View {
                                 }
                             }
 
-                            Button(alreadyImported ? "再匯入一份副本" : "一鍵免費匯入") {
-                                if let created = try? CuratedDeckCatalog.importPack(id: pack.id, into: modelContext) {
-                                    YanHaptics.success()
-                                    importedTitle = created.title
-                                    WidgetSnapshotStore.refreshSnapshot(context: modelContext)
+                            if alreadyImported {
+                                Button("已內建／已匯入（再建一份副本）") {
+                                    if let created = try? CuratedDeckCatalog.importPack(id: pack.id, into: modelContext) {
+                                        YanHaptics.success()
+                                        importedTitle = created.title
+                                        WidgetSnapshotStore.refreshSnapshot(context: modelContext)
+                                    }
                                 }
+                                .buttonStyle(YanSecondaryButtonStyle())
+                            } else {
+                                Button("一鍵免費匯入") {
+                                    if let created = try? CuratedDeckCatalog.importPack(id: pack.id, into: modelContext) {
+                                        YanHaptics.success()
+                                        importedTitle = created.title
+                                        WidgetSnapshotStore.refreshSnapshot(context: modelContext)
+                                    }
+                                }
+                                .buttonStyle(YanPrimaryButtonStyle())
                             }
-                            .buttonStyle(YanPrimaryButtonStyle())
                         }
                         .padding(.vertical, 6)
                         .listRowBackground(YanTheme.cardSurface)
