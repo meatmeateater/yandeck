@@ -278,3 +278,42 @@ struct YanHitIconButton<LabelContent: View>: View {
         .buttonStyle(.plain)
     }
 }
+
+// MARK: - Shared 3-Segment Practice Progress Bar
+
+struct YanPracticeProgressBar: View {
+    let mastered: Int
+    let learning: Int
+    let total: Int
+    var height: CGFloat = 7
+
+    var body: some View {
+        GeometryReader { proxy in
+            let safeTotal = max(total, 1)
+            let masteredRatio = min(max(Double(mastered) / Double(safeTotal), 0), 1)
+            let learningRatio = min(max(Double(learning) / Double(safeTotal), 0), max(0, 1 - masteredRatio))
+
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(YanTheme.softSurface)
+
+                HStack(spacing: 0) {
+                    if masteredRatio > 0 {
+                        Rectangle()
+                            .fill(YanTheme.berrySuccess)
+                            .frame(width: proxy.size.width * masteredRatio)
+                    }
+                    if learningRatio > 0 {
+                        Rectangle()
+                            .fill(YanTheme.apricotWarm)
+                            .frame(width: proxy.size.width * learningRatio)
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+            .clipShape(Capsule())
+        }
+        .frame(height: height)
+        .accessibilityLabel("練習進度：已熟記 \(mastered) 張，練習中 \(learning) 張，共 \(total) 張")
+    }
+}

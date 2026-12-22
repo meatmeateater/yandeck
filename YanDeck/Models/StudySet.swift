@@ -64,6 +64,18 @@ final class StudySet {
         cards.filter { $0.mastery == .mastered }.count
     }
 
+    var practicedCount: Int {
+        cards.filter(\.hasBeenPracticed).count
+    }
+
+    var unpracticedCount: Int {
+        cards.filter { !$0.hasBeenPracticed }.count
+    }
+
+    var learningCount: Int {
+        cards.filter { $0.hasBeenPracticed && $0.mastery != .mastered }.count
+    }
+
     var allReferencedMediaFiles: [String] {
         cards.flatMap(\.referencedMediaFiles)
     }

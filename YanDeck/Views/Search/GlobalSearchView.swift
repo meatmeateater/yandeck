@@ -106,9 +106,29 @@ struct GlobalSearchView: View {
                     .font(.subheadline)
                     .foregroundStyle(YanTheme.mutedInk)
                     .lineLimit(1)
-                Text("來自：\(setTitle)")
-                    .font(.caption2)
-                    .foregroundStyle(YanTheme.brandRose)
+                HStack(spacing: 6) {
+                    let badgeColor: Color = {
+                        if card.mastery == .mastered { return YanTheme.berrySuccess }
+                        if card.hasBeenPracticed { return YanTheme.apricotWarm }
+                        return YanTheme.mutedInk
+                    }()
+                    Text(card.practiceStatusBadgeTitle)
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(badgeColor.opacity(0.14))
+                        .foregroundStyle(badgeColor)
+                        .clipShape(Capsule())
+
+                    Text(card.practiceTimestampLabel())
+                        .font(.caption2)
+                        .foregroundStyle(YanTheme.mutedInk)
+
+                    Text("· \(setTitle)")
+                        .font(.caption2)
+                        .foregroundStyle(YanTheme.brandRose)
+                        .lineLimit(1)
+                }
             }
         }
     }

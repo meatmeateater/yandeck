@@ -128,4 +128,27 @@ final class MedicalAndClozeTests: XCTestCase {
         let queue = FSRSEngine.buildDailyQueue(from: seededCards, dailyNewLimit: 15)
         XCTAssertEqual(queue.combinedQueue.count, 15)
     }
+
+    func testPracticeTrackingDistinguishesPracticedAndUnpracticedCards() {
+        let now = Date()
+        let set = StudySet(title: "練習追蹤測試組")
+        let cardA = Flashcard(term: "comply", definition: "遵守", sortOrder: 0, studySet: set)
+        let cardB = Flashcard(term: "tentative", definition: "暫定的", sortOrder: 1, studySet: set)
+        let cardC = Flashcard(term: "mandatory", definition: "強制的", sortOrder: 2, mastery: .mastered, srsRepetition: 4, lastReviewedAt: now, studySet: set)
+        set.cards = [cardA, cardB, cardC]
+
+        XCTAssertFalse(cardA.hasBeenPracticed)
+        XCTAssertEqual(cardA.practiceStatusBadgeTitle, "未練習")
+        XCTAssertEqual(cardA.practiceTimestampLabel(now: now), "尚未練習")
+
+        FSRSEngine.applyQuizOutcome(isCorrect: true, to: cardA, now: now)
+        XCTAssertTrue(cardA.hasBeenPracticed)
+        XCTAssertEqual(cardA.practiceStatusBadgeTitle, "練習中")
+        XCTAssertTrue(cardA.practiceTimestampLabel(now: now).contains("今天練過"))
+
+        XCTAssertEqual(set.unpracticedCount, 1)
+        XCTAssertEqual(set.learningCount, 1)
+        XCTAssertEqual(set.masteredCount, 1)
+        XCTAssertEqual(set.practicedCount, 2)
+    }
 }

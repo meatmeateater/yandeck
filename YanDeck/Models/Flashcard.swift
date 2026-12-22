@@ -97,4 +97,46 @@ final class Flashcard {
     var hasAnyImage: Bool {
         frontImageFile != nil || backImageFile != nil
     }
+
+    var hasBeenPracticed: Bool {
+        lastReviewedAt != nil || mastery != .unlearned || srsRepetition > 0
+    }
+
+    var practiceStatusBadgeTitle: String {
+        if mastery == .mastered {
+            return "已熟記"
+        } else if hasBeenPracticed {
+            return "練習中"
+        } else {
+            return "未練習"
+        }
+    }
+
+    func practiceTimestampLabel(now: Date = Date(), calendar: Calendar = .current) -> String {
+        let base: String
+        if !hasBeenPracticed {
+            return "尚未練習"
+        } else if let last = lastReviewedAt {
+            if calendar.isDate(last, inSameDayAs: now) {
+                base = "今天練過"
+            } else if let days = calendar.dateComponents(
+                [.day],
+                from: calendar.startOfDay(for: last),
+                to: calendar.startOfDay(for: now)
+            ).day, days == 1 {
+                base = "昨天練過"
+            } else if let days = calendar.dateComponents(
+                [.day],
+                from: calendar.startOfDay(for: last),
+                to: calendar.startOfDay(for: now)
+            ).day, days > 1 {
+                base = "\(days) 天前練過"
+            } else {
+                base = "已練習"
+            }
+        } else {
+            base = "已標記"
+        }
+        return srsRepetition > 0 ? "\(base) · \(srsRepetition)次" : base
+    }
 }

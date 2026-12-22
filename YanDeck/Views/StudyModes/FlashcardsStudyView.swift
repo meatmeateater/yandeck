@@ -7,6 +7,13 @@ struct FlashcardsStudyView: View {
 
     let studySet: StudySet
     let starredOnly: Bool
+    let customCards: [Flashcard]?
+
+    init(studySet: StudySet, starredOnly: Bool = false, customCards: [Flashcard]? = nil) {
+        self.studySet = studySet
+        self.starredOnly = starredOnly
+        self.customCards = customCards
+    }
 
     @State private var deck: [Flashcard] = []
     @State private var currentIndex = 0
@@ -539,7 +546,7 @@ struct FlashcardsStudyView: View {
     }
 
     private func loadDeck() {
-        let base = starredOnly ? studySet.starredCards : studySet.sortedCards
+        let base = customCards ?? (starredOnly ? studySet.starredCards : studySet.sortedCards)
         deck = isShuffled ? base.shuffled() : base
         currentIndex = 0
         isFlipped = false
@@ -550,7 +557,7 @@ struct FlashcardsStudyView: View {
     }
 
     private func restartRound(onlyUnlearned: Bool) {
-        let base = starredOnly ? studySet.starredCards : studySet.sortedCards
+        let base = customCards ?? (starredOnly ? studySet.starredCards : studySet.sortedCards)
         let filtered = onlyUnlearned ? base.filter { $0.mastery != .mastered } : base
         deck = isShuffled ? filtered.shuffled() : filtered
         currentIndex = 0

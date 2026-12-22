@@ -26,10 +26,21 @@ struct LibraryHomeView: View {
     }
 
     private var filteredSets: [StudySet] {
-        studySets.filter { set in
+        let matched = studySets.filter { set in
             let matchFolder = selectedFolderID == nil || set.folder?.id == selectedFolderID
             let matchTag = selectedTagID == nil || set.tags.contains(where: { $0.id == selectedTagID })
             return matchFolder && matchTag
+        }
+        return matched.sorted { lhs, rhs in
+            let lhsBuiltIn = lhs.title.hasPrefix("多益高頻 ")
+            let rhsBuiltIn = rhs.title.hasPrefix("多益高頻 ")
+            if lhsBuiltIn != rhsBuiltIn {
+                return !lhsBuiltIn
+            }
+            if lhsBuiltIn && rhsBuiltIn {
+                return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
+            }
+            return lhs.updatedAt > rhs.updatedAt
         }
     }
 
@@ -85,8 +96,9 @@ struct LibraryHomeView: View {
                 if !folders.isEmpty || !tags.isEmpty {
                     Section("分類篩選") {
                         filterChipsBar
+                            .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 0))
+                            .listRowBackground(Color.clear)
                     }
-                    .listRowBackground(YanTheme.cardSurface)
                 }
 
                 Section {
@@ -251,6 +263,11 @@ struct LibraryHomeView: View {
                     }
                 }
 
+                if !folders.isEmpty && !tags.isEmpty {
+                    Divider()
+                        .frame(height: 18)
+                }
+
                 ForEach(tags) { tag in
                     filterChip(
                         title: "#\(tag.name)",
@@ -261,6 +278,7 @@ struct LibraryHomeView: View {
                     }
                 }
             }
+            .padding(.horizontal, 16)
             .padding(.vertical, 4)
         }
     }
@@ -297,9 +315,8 @@ struct LibraryHomeView: View {
     private func studySetRow(_ set: StudySet) -> some View {
         let coverFile = set.sortedCards.compactMap { $0.frontImageFile ?? $0.backImageFile }.first
         let photoCardCount = set.cards.filter(\.hasAnyImage).count
-        let progress = set.cards.isEmpty ? 0.0 : Double(set.masteredCount) / Double(set.cards.count)
 
-        return HStack(spacing: 12) {
+        return HStack(alignment: .top, spacing: 12) {
             if let coverFile, let thumb = MediaStore.shared.loadThumbnail(fileName: coverFile) {
                 Image(uiImage: thumb)
                     .resizable()
@@ -316,20 +333,22 @@ struct LibraryHomeView: View {
                     }
             }
 
-            VStack(alignment: .leading, spacing: 5) {
-                HStack {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .top, spacing: 8) {
                     Text(set.title)
                         .font(.headline)
                         .foregroundStyle(YanTheme.ink)
-                        .lineLimit(1)
-                    Spacer()
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
                     Text("\(set.cards.count) 卡")
-                        .font(.caption.weight(.semibold))
+                        .font(.caption2.weight(.bold).monospacedDigit())
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
                         .background(YanTheme.softSurface)
                         .foregroundStyle(YanTheme.brandRose)
                         .clipShape(Capsule())
+                        .fixedSize()
                 }
 
                 if !set.summary.isEmpty {
@@ -341,43 +360,48 @@ struct LibraryHomeView: View {
 
                 HStack(spacing: 8) {
                     if let folder = set.folder {
-                        Label(folder.name, systemImage: folder.iconName)
-                            .font(.caption2)
-                            .foregroundStyle(Color(hex: folder.colorHex))
-                            .lineLimit(1)
+                        HStack(spacing: 4) {
+                            Image(systemName: folder.iconName)
+                                .font(.caption2)
+                            Text(folder.name)
+                                .font(.caption2.weight(.medium))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(Color(hex: folder.colorHex))
                     }
 
                     if photoCardCount > 0 {
-                        Label("\(photoCardCount)", systemImage: "photo")
-                            .font(.caption2)
-                            .foregroundStyle(YanTheme.mutedInk)
-                            .fixedSize()
+                        HStack(spacing: 2) {
+                            Image(systemName: "photo")
+                                .font(.caption2)
+                            Text("\(photoCardCount)")
+                                .font(.caption2.monospacedDigit())
+                        }
+                        .foregroundStyle(YanTheme.mutedInk)
+                        .fixedSize()
                     }
 
-                    if let firstTag = set.tags.first {
-                        Text("#\(firstTag.name)")
-                            .font(.caption2)
-                            .foregroundStyle(Color(hex: firstTag.colorHex))
-                            .lineLimit(1)
-                    }
-
-                    Spacer(minLength: 4)
+                    Spacer(minLength: 6)
 
                     if !set.cards.isEmpty {
-                        Text("熟記 \(set.masteredCount)/\(set.cards.count)")
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(YanTheme.mutedInk)
+                        Text("已練 \(set.practicedCount)/\(set.cards.count)")
+                            .font(.caption2.weight(.medium).monospacedDigit())
+                            .foregroundStyle(set.practicedCount > 0 ? YanTheme.ink : YanTheme.mutedInk)
                             .fixedSize()
                     }
                 }
 
                 if !set.cards.isEmpty {
-                    ProgressView(value: progress)
-                        .tint(YanTheme.berrySuccess)
+                    YanPracticeProgressBar(
+                        mastered: set.masteredCount,
+                        learning: set.learningCount,
+                        total: set.cards.count,
+                        height: 6
+                    )
                 }
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 5)
     }
 
     private func deleteStudySet(_ set: StudySet) {
