@@ -1,6 +1,15 @@
 import SwiftUI
 import SwiftData
 
+private enum HomeSheetRoute: String, Identifiable {
+    case newSet
+    case batchImport
+    case folderTagManager
+    case curatedCatalog
+
+    var id: String { rawValue }
+}
+
 struct LibraryHomeView: View {
     @Environment(\.modelContext) private var modelContext
 
@@ -13,36 +22,24 @@ struct LibraryHomeView: View {
 
     @State private var selectedFolderID: UUID?
     @State private var selectedTagID: UUID?
-    @State private var showNewSetSheet = false
-    @State private var showBatchImport = false
+    @State private var activeSheet: HomeSheetRoute?
     @State private var showPackageImporter = false
     @State private var importResultMessage: String?
-    @State private var showFolderTagManager = false
-    @State private var showCuratedCatalog = false
     @State private var setPendingDeletion: StudySet?
-    @State private var navigationPath: [StudySet] = []
+    @State private var navigationPath: [UUID] = []
+    @State private var rowSummaries: [StudySetRowSummary] = []
 
     init(selectedTab: Binding<Int> = .constant(0), dailySummary: DailyQueueResult? = nil) {
         _selectedTab = selectedTab
         self.dailySummary = dailySummary
     }
 
-    private var filteredSets: [StudySet] {
-        let matched = studySets.filter { set in
-            let matchFolder = selectedFolderID == nil || set.folder?.id == selectedFolderID
-            let matchTag = selectedTagID == nil || set.tags.contains(where: { $0.id == selectedTagID })
+    private var filteredRows: [StudySetRowSummary] {
+        let source = rowSummaries.isEmpty && !studySets.isEmpty ? buildSortedSummaries() : rowSummaries
+        return source.filter { row in
+            let matchFolder = selectedFolderID == nil || row.folderID == selectedFolderID
+            let matchTag = selectedTagID == nil || row.tagIDs.contains(selectedTagID!)
             return matchFolder && matchTag
-        }
-        return matched.sorted { lhs, rhs in
-            let lhsBuiltIn = lhs.title.hasPrefix("多益高頻 ")
-            let rhsBuiltIn = rhs.title.hasPrefix("多益高頻 ")
-            if lhsBuiltIn != rhsBuiltIn {
-                return !lhsBuiltIn
-            }
-            if lhsBuiltIn && rhsBuiltIn {
-                return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
-            }
-            return lhs.updatedAt > rhs.updatedAt
         }
     }
 
@@ -101,7 +98,7 @@ struct LibraryHomeView: View {
                 }
 
                 Section {
-                    if filteredSets.isEmpty {
+                    if filteredRows.isEmpty {
                         VStack(spacing: 12) {
                             ContentUnavailableView(
                                 "尚無符合的學習集",
@@ -109,7 +106,7 @@ struct LibraryHomeView: View {
                                 description: Text("點擊右上角「+」建立你的第一個圖片單字卡學習集，或匯入免費多益／醫學詞庫。")
                             )
                             Button {
-                                showCuratedCatalog = true
+                                activeSheet = .curatedCatalog
                             } label: {
                                 Label("探索免費多益 / 醫學詞庫館", systemImage: "books.vertical.fill")
                             }
@@ -117,14 +114,14 @@ struct LibraryHomeView: View {
                         }
                         .padding(.vertical, 8)
                     } else {
-                        ForEach(filteredSets) { set in
-                            NavigationLink(value: set) {
-                                studySetRow(set)
+                        ForEach(filteredRows) { row in
+                            NavigationLink(value: row.id) {
+                                studySetRow(row)
                             }
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                 Button(role: .destructive) {
                                     YanHaptics.warning()
-                                    setPendingDeletion = set
+                                    setPendingDeletion = studySets.first(where: { $0.id == row.id })
                                 } label: {
                                     Label("刪除", systemImage: "trash")
                                 }
@@ -132,19 +129,32 @@ struct LibraryHomeView: View {
                         }
                     }
                 } header: {
-                    Text("我的學習集（\(filteredSets.count)）")
+                    Text("我的學習集（\(filteredRows.count)）")
                 }
                 .listRowBackground(YanTheme.cardSurface)
             }
             .yanPageBackground()
             .navigationTitle("YanDeck")
-            .navigationDestination(for: StudySet.self) { studySet in
-                StudySetDetailView(studySet: studySet)
+            .navigationDestination(for: UUID.self) { setID in
+                if let target = resolveStudySet(id: setID) {
+                    StudySetDetailView(studySet: target)
+                } else {
+                    ContentUnavailableView("找不到學習集", systemImage: "rectangle.stack.badge.minus")
+                }
+            }
+            .onAppear {
+                rebuildRowSummaries()
+            }
+            .onChange(of: studySets.count) { _, _ in
+                rebuildRowSummaries()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .yanDeckDataDidChange)) { _ in
+                rebuildRowSummaries()
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
-                        showFolderTagManager = true
+                        activeSheet = .folderTagManager
                     } label: {
                         Label("資料夾", systemImage: "folder.badge.gearshape")
                     }
@@ -152,17 +162,17 @@ struct LibraryHomeView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button {
-                            showCuratedCatalog = true
+                            activeSheet = .curatedCatalog
                         } label: {
                             Label("免費多益 / 醫學詞庫館", systemImage: "books.vertical.fill")
                         }
                         Button {
-                            showNewSetSheet = true
+                            activeSheet = .newSet
                         } label: {
                             Label("建立新學習集", systemImage: "plus.rectangle.on.folder")
                         }
                         Button {
-                            showBatchImport = true
+                            activeSheet = .batchImport
                         } label: {
                             Label("批次匯入 CSV / 文字", systemImage: "doc.plaintext")
                         }
@@ -179,19 +189,22 @@ struct LibraryHomeView: View {
                     }
                 }
             }
-            .sheet(isPresented: $showNewSetSheet) {
-                StudySetEditorSheet { createdSet in
-                    navigationPath.append(createdSet)
+            .sheet(item: $activeSheet, onDismiss: {
+                rebuildRowSummaries()
+            }) { route in
+                switch route {
+                case .newSet:
+                    StudySetEditorSheet { createdSet in
+                        rebuildRowSummaries()
+                        navigationPath.append(createdSet.id)
+                    }
+                case .batchImport:
+                    BatchImportSheet(targetStudySet: nil)
+                case .folderTagManager:
+                    FolderTagManageSheet()
+                case .curatedCatalog:
+                    CuratedCatalogSheet()
                 }
-            }
-            .sheet(isPresented: $showBatchImport) {
-                BatchImportSheet(targetStudySet: nil)
-            }
-            .sheet(isPresented: $showFolderTagManager) {
-                FolderTagManageSheet()
-            }
-            .sheet(isPresented: $showCuratedCatalog) {
-                CuratedCatalogSheet()
             }
             .confirmationDialog(
                 "確定刪除學習集「\(setPendingDeletion?.title ?? "")」？",
@@ -311,8 +324,36 @@ struct LibraryHomeView: View {
         .buttonStyle(.plain)
     }
 
-    private func studySetRow(_ set: StudySet) -> some View {
-        let stats = set.metrics
+    private func buildSortedSummaries() -> [StudySetRowSummary] {
+        studySets
+            .sorted { lhs, rhs in
+                let lhsBuiltIn = lhs.title.hasPrefix("多益高頻 ")
+                let rhsBuiltIn = rhs.title.hasPrefix("多益高頻 ")
+                if lhsBuiltIn != rhsBuiltIn {
+                    return !lhsBuiltIn
+                }
+                if lhsBuiltIn && rhsBuiltIn {
+                    return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
+                }
+                return lhs.updatedAt > rhs.updatedAt
+            }
+            .map(StudySetRowSummary.init)
+    }
+
+    private func rebuildRowSummaries() {
+        rowSummaries = buildSortedSummaries()
+    }
+
+    private func resolveStudySet(id: UUID) -> StudySet? {
+        if let found = studySets.first(where: { $0.id == id }) {
+            return found
+        }
+        let fetched = (try? modelContext.fetch(FetchDescriptor<StudySet>())) ?? []
+        return fetched.first(where: { $0.id == id })
+    }
+
+    private func studySetRow(_ row: StudySetRowSummary) -> some View {
+        let stats = row.metrics
 
         return HStack(alignment: .top, spacing: 12) {
             if let coverFile = stats.coverFile, let thumb = MediaStore.shared.loadThumbnail(fileName: coverFile) {
@@ -326,14 +367,14 @@ struct LibraryHomeView: View {
                     .fill(YanTheme.softSurface)
                     .frame(width: 52, height: 52)
                     .overlay {
-                        Image(systemName: set.folder?.iconName ?? "rectangle.stack.fill")
+                        Image(systemName: row.folderIcon ?? "rectangle.stack.fill")
                             .foregroundStyle(YanTheme.brandRose)
                     }
             }
 
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .top, spacing: 8) {
-                    Text(set.title)
+                    Text(row.title)
                         .font(.headline)
                         .foregroundStyle(YanTheme.ink)
                         .lineLimit(2)
@@ -349,23 +390,25 @@ struct LibraryHomeView: View {
                         .fixedSize()
                 }
 
-                if !set.summary.isEmpty {
-                    Text(set.summary)
+                if !row.summary.isEmpty {
+                    Text(row.summary)
                         .font(.caption)
                         .foregroundStyle(YanTheme.mutedInk)
                         .lineLimit(1)
                 }
 
                 HStack(spacing: 8) {
-                    if let folder = set.folder {
+                    if let folderName = row.folderName,
+                       let folderIcon = row.folderIcon,
+                       let folderHex = row.folderColorHex {
                         HStack(spacing: 4) {
-                            Image(systemName: folder.iconName)
+                            Image(systemName: folderIcon)
                                 .font(.caption2)
-                            Text(folder.name)
+                            Text(folderName)
                                 .font(.caption2.weight(.medium))
                                 .lineLimit(1)
                         }
-                        .foregroundStyle(Color(hex: folder.colorHex))
+                        .foregroundStyle(Color(hex: folderHex))
                     }
 
                     if stats.photoCount > 0 {
@@ -408,5 +451,7 @@ struct LibraryHomeView: View {
         }
         modelContext.delete(set)
         try? modelContext.save()
+        rebuildRowSummaries()
+        WidgetSnapshotStore.refreshSnapshot(context: modelContext)
     }
 }

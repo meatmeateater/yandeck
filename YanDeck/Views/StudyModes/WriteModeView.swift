@@ -44,12 +44,12 @@ struct WriteModeView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("結束") { dismiss() }
+                    Button("結束") { closeAndCommit() }
                         .foregroundStyle(YanTheme.brandRose)
                 }
             }
             .onAppear { startRound() }
-            .onDisappear { flushPendingOutcomes(recordSession: false) }
+            .onDisappear { scheduleDeferredFlush(recordSession: false) }
         }
     }
 
@@ -184,7 +184,7 @@ struct WriteModeView: View {
                 .font(.title3)
                 .foregroundStyle(YanTheme.mutedInk)
             Button("完成並返回") {
-                dismiss()
+                closeAndCommit()
             }
             .buttonStyle(YanPrimaryButtonStyle())
             Button("再練一次") {
@@ -241,8 +241,50 @@ struct WriteModeView: View {
             submittedResult = nil
             isInputFocused = true
         } else {
-            flushPendingOutcomes(recordSession: true)
             isFinished = true
+            Task { @MainActor in
+                await Task.yield()
+                flushPendingOutcomes(recordSession: true)
+            }
+        }
+    }
+
+    private func closeAndCommit() {
+        isInputFocused = false
+        dismiss()
+        scheduleDeferredFlush(recordSession: false)
+    }
+
+    private func scheduleDeferredFlush(recordSession: Bool) {
+        let outcomes = pendingOutcomes
+        pendingOutcomes.removeAll()
+        guard !outcomes.isEmpty || recordSession else { return }
+
+        let now = Date()
+        let title = studySet.title
+        let total = writableCards.count
+        let correct = correctCount
+        let duration = max(1, Int(now.timeIntervalSince(sessionStart)))
+        let ctx = modelContext
+
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(320))
+            for entry in outcomes {
+                FSRSEngine.applyQuizOutcome(isCorrect: entry.isCorrect, to: entry.card, now: now)
+            }
+            if recordSession && total > 0 {
+                ctx.insert(
+                    StudySession(
+                        setTitle: title,
+                        mode: .write,
+                        totalCards: total,
+                        correctCards: correct,
+                        durationSeconds: duration
+                    )
+                )
+            }
+            try? ctx.save()
+            WidgetSnapshotStore.refreshSnapshot(context: ctx)
         }
     }
 

@@ -47,7 +47,7 @@ struct LearnModeView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("結束") { dismiss() }
+                    Button("結束") { closeAndCommit() }
                         .foregroundStyle(YanTheme.brandRose)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -61,7 +61,7 @@ struct LearnModeView: View {
                 }
             }
             .onAppear { startRound(with: cards) }
-            .onDisappear { flushPendingOutcomes(recordSession: false) }
+            .onDisappear { scheduleDeferredFlush(recordSession: false) }
             .onChange(of: direction) { _, _ in
                 startRound(with: cards)
             }
@@ -219,7 +219,7 @@ struct LearnModeView: View {
                 .foregroundStyle(YanTheme.mutedInk)
 
             Button("完成並返回") {
-                dismiss()
+                closeAndCommit()
             }
             .buttonStyle(YanPrimaryButtonStyle())
 
@@ -258,8 +258,50 @@ struct LearnModeView: View {
             currentIndex += 1
             selectedOptionID = nil
         } else {
-            flushPendingOutcomes(recordSession: true)
             isFinished = true
+            Task { @MainActor in
+                await Task.yield()
+                flushPendingOutcomes(recordSession: true)
+            }
+        }
+    }
+
+    private func closeAndCommit() {
+        SpeechService.shared.stop()
+        dismiss()
+        scheduleDeferredFlush(recordSession: false)
+    }
+
+    private func scheduleDeferredFlush(recordSession: Bool) {
+        let outcomes = pendingOutcomes
+        pendingOutcomes.removeAll()
+        guard !outcomes.isEmpty || recordSession else { return }
+
+        let now = Date()
+        let title = studySet.title
+        let total = questions.count
+        let correct = correctCount
+        let duration = max(1, Int(now.timeIntervalSince(sessionStart)))
+        let ctx = modelContext
+
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(320))
+            for entry in outcomes {
+                FSRSEngine.applyQuizOutcome(isCorrect: entry.isCorrect, to: entry.card, now: now)
+            }
+            if recordSession && total > 0 {
+                ctx.insert(
+                    StudySession(
+                        setTitle: title,
+                        mode: .learn,
+                        totalCards: total,
+                        correctCards: correct,
+                        durationSeconds: duration
+                    )
+                )
+            }
+            try? ctx.save()
+            WidgetSnapshotStore.refreshSnapshot(context: ctx)
         }
     }
 

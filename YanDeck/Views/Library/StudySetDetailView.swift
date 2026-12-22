@@ -2,32 +2,22 @@ import SwiftUI
 import SwiftData
 import UniformTypeIdentifiers
 
-enum CardPracticeFilter: String, CaseIterable, Identifiable {
-    case all
-    case unpracticed
-    case learning
-    case mastered
-    case starred
+private enum DetailSheetRoute: Identifiable {
+    case editSet
+    case newCard
+    case editCard(UUID)
+    case batchImport
+    case smartGenerator
+    case batchOCR
 
-    var id: String { rawValue }
-
-    var title: String {
+    var id: String {
         switch self {
-        case .all: return "全部"
-        case .unpracticed: return "未練習"
-        case .learning: return "練習中"
-        case .mastered: return "已熟記"
-        case .starred: return "星號"
-        }
-    }
-
-    var tintColor: Color {
-        switch self {
-        case .all: return YanTheme.brandRose
-        case .unpracticed: return YanTheme.mutedInk
-        case .learning: return YanTheme.apricotWarm
-        case .mastered: return YanTheme.berrySuccess
-        case .starred: return YanTheme.champagneGold
+        case .editSet: return "editSet"
+        case .newCard: return "newCard"
+        case .editCard(let id): return "editCard-\(id.uuidString)"
+        case .batchImport: return "batchImport"
+        case .smartGenerator: return "smartGenerator"
+        case .batchOCR: return "batchOCR"
         }
     }
 }
@@ -35,59 +25,41 @@ enum CardPracticeFilter: String, CaseIterable, Identifiable {
 struct StudySetDetailView: View {
     @Environment(\.modelContext) private var modelContext
 
-    @Bindable var studySet: StudySet
+    let studySet: StudySet
 
+    @State private var snapshot: StudySetViewSnapshot
     @State private var selectedFilter: CardPracticeFilter = .all
     @State private var editMode: EditMode = .inactive
-    @State private var showSetEditor = false
-    @State private var showNewCardSheet = false
-    @State private var showSmartGenerator = false
-    @State private var showBatchOCR = false
-    @State private var showBatchImport = false
+    @State private var activeSheet: DetailSheetRoute?
+    @State private var activeStudyMode: StudyModeType?
+
     @State private var packageExportDoc: YanDeckBinaryDocument?
     @State private var showPackageExporter = false
     @State private var csvExportDoc: CSVTextDocument?
     @State private var showCSVExporter = false
     @State private var exportMessage: String?
-    @State private var editingCard: Flashcard?
-    @State private var activeStudyMode: StudyModeType?
 
-    private var activeCards: [Flashcard] {
-        let sorted = studySet.sortedCards
-        switch selectedFilter {
-        case .all:
-            return sorted
-        case .unpracticed:
-            return sorted.filter { !$0.hasBeenPracticed }
-        case .learning:
-            return sorted.filter { $0.hasBeenPracticed && $0.mastery != .mastered }
-        case .mastered:
-            return sorted.filter { $0.mastery == .mastered }
-        case .starred:
-            return sorted.filter(\.isStarred)
-        }
+    init(studySet: StudySet) {
+        self.studySet = studySet
+        _snapshot = State(initialValue: StudySetViewSnapshot(studySet: studySet))
+    }
+
+    private var activeCardItems: [CardDisplayItem] {
+        snapshot.filteredCards(for: selectedFilter)
     }
 
     private var isReordering: Bool {
         editMode == .active
     }
 
-    private var stats: StudySetMetrics {
-        studySet.metrics
-    }
-
     private func count(for filter: CardPracticeFilter) -> Int {
         switch filter {
-        case .all: return stats.total
-        case .unpracticed: return stats.unpracticed
-        case .learning: return stats.learning
-        case .mastered: return stats.mastered
-        case .starred: return stats.starred
+        case .all: return snapshot.metrics.total
+        case .unpracticed: return snapshot.metrics.unpracticed
+        case .learning: return snapshot.metrics.learning
+        case .mastered: return snapshot.metrics.mastered
+        case .starred: return snapshot.metrics.starred
         }
-    }
-
-    private var writableCardsCount: Int {
-        QuizEngine.filterWritableCards(activeCards.map(CardSnapshot.init)).count
     }
 
     private let bentoColumns = [
@@ -96,35 +68,38 @@ struct StudySetDetailView: View {
     ]
 
     var body: some View {
+        let filteredItems = activeCardItems
+        let writableCount = snapshot.writableCount(for: filteredItems)
+
         List {
-            headerSection
-            modesBentoSection
-            cardsSection
+            headerSection(activeItems: filteredItems)
+            modesBentoSection(activeItems: filteredItems, writableCount: writableCount)
+            cardsSection(activeItems: filteredItems)
         }
         .yanPageBackground()
         .environment(\.editMode, $editMode)
-        .navigationTitle(studySet.title)
+        .navigationTitle(snapshot.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Menu {
                     Button {
-                        showNewCardSheet = true
+                        activeSheet = .newCard
                     } label: {
                         Label("手動新增單字卡", systemImage: "square.and.pencil")
                     }
                     Button {
-                        showBatchImport = true
+                        activeSheet = .batchImport
                     } label: {
                         Label("批次貼上 CSV / 文字", systemImage: "doc.plaintext")
                     }
                     Button {
-                        showBatchOCR = true
+                        activeSheet = .batchOCR
                     } label: {
                         Label("拍照 / 圖片 OCR 掃描建卡", systemImage: "text.viewfinder")
                     }
                     Button {
-                        showSmartGenerator = true
+                        activeSheet = .smartGenerator
                     } label: {
                         Label("貼上筆記智慧生卡", systemImage: "wand.and.stars")
                     }
@@ -135,11 +110,11 @@ struct StudySetDetailView: View {
 
                 Menu {
                     Button {
-                        showSetEditor = true
+                        activeSheet = .editSet
                     } label: {
                         Label("編輯學習集設定", systemImage: "slider.horizontal.3")
                     }
-                    if selectedFilter == .all && studySet.cards.count > 1 {
+                    if selectedFilter == .all && snapshot.metrics.total > 1 {
                         Button {
                             withAnimation { editMode = isReordering ? .inactive : .active }
                         } label: {
@@ -164,48 +139,73 @@ struct StudySetDetailView: View {
                 }
             }
         }
-        .sheet(isPresented: $showSetEditor) {
+        .background(exportModifiersHost)
+        .sheet(item: $activeSheet, onDismiss: {
+            refreshSnapshot()
+        }) { route in
+            sheetContent(for: route)
+        }
+        .fullScreenCover(item: $activeStudyMode) { mode in
+            studyModeDestination(for: mode, activeItems: filteredItems)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .yanDeckDataDidChange)) { _ in
+            refreshSnapshot()
+        }
+    }
+
+    @ViewBuilder
+    private var exportModifiersHost: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .fileExporter(
+                isPresented: $showPackageExporter,
+                document: packageExportDoc,
+                contentType: .yanDeckPackage,
+                defaultFilename: "\(snapshot.title).yandeck"
+            ) { result in
+                if case .success = result {
+                    SyncService.markBackupExported()
+                    exportMessage = "已匯出完整 .yandeck 牌組檔！"
+                }
+            }
+            .fileExporter(
+                isPresented: $showCSVExporter,
+                document: csvExportDoc,
+                contentType: .commaSeparatedText,
+                defaultFilename: "\(snapshot.title).csv"
+            ) { result in
+                if case .success = result {
+                    exportMessage = "已匯出 CSV 純文字檔！"
+                }
+            }
+            .alert("匯出通知", isPresented: Binding(
+                get: { exportMessage != nil },
+                set: { if !$0 { exportMessage = nil } }
+            )) {
+                Button("確定", role: .cancel) {}
+            } message: {
+                Text(exportMessage ?? "")
+            }
+    }
+
+    @ViewBuilder
+    private func sheetContent(for route: DetailSheetRoute) -> some View {
+        switch route {
+        case .editSet:
             StudySetEditorSheet(existingSet: studySet)
-        }
-        .sheet(isPresented: $showNewCardSheet) {
+        case .newCard:
             CardEditorSheet(studySet: studySet)
-        }
-        .sheet(isPresented: $showBatchImport) {
+        case .editCard(let cardID):
+            if let card = studySet.cards.first(where: { $0.id == cardID }) {
+                CardEditorSheet(studySet: studySet, existingCard: card)
+            } else {
+                CardEditorSheet(studySet: studySet)
+            }
+        case .batchImport:
             BatchImportSheet(targetStudySet: studySet)
-        }
-        .fileExporter(
-            isPresented: $showPackageExporter,
-            document: packageExportDoc,
-            contentType: .yanDeckPackage,
-            defaultFilename: "\(studySet.title).yandeck"
-        ) { result in
-            if case .success = result {
-                SyncService.markBackupExported()
-                exportMessage = "已匯出完整 .yandeck 牌組檔！"
-            }
-        }
-        .fileExporter(
-            isPresented: $showCSVExporter,
-            document: csvExportDoc,
-            contentType: .commaSeparatedText,
-            defaultFilename: "\(studySet.title).csv"
-        ) { result in
-            if case .success = result {
-                exportMessage = "已匯出 CSV 純文字檔！"
-            }
-        }
-        .alert("匯出通知", isPresented: Binding(
-            get: { exportMessage != nil },
-            set: { if !$0 { exportMessage = nil } }
-        )) {
-            Button("確定", role: .cancel) {}
-        } message: {
-            Text(exportMessage ?? "")
-        }
-        .sheet(isPresented: $showSmartGenerator) {
+        case .smartGenerator:
             SmartCardGeneratorSheet(studySet: studySet)
-        }
-        .sheet(isPresented: $showBatchOCR) {
+        case .batchOCR:
             OCRScannerSheet(mode: .batchCreate { drafts in
                 var nextOrder = (studySet.cards.map(\.sortOrder).max() ?? -1) + 1
                 for draft in drafts {
@@ -224,51 +224,53 @@ struct StudySetDetailView: View {
                 }
                 studySet.updatedAt = Date()
                 try? modelContext.save()
+                WidgetSnapshotStore.refreshSnapshot(context: modelContext)
             })
-        }
-        .sheet(item: $editingCard) { card in
-            CardEditorSheet(studySet: studySet, existingCard: card)
-        }
-        .fullScreenCover(item: $activeStudyMode) { mode in
-            switch mode {
-            case .flashcards:
-                FlashcardsStudyView(
-                    studySet: studySet,
-                    starredOnly: selectedFilter == .starred,
-                    customCards: selectedFilter == .all ? nil : activeCards
-                )
-            case .learn:
-                LearnModeView(studySet: studySet, cards: activeCards)
-            case .write:
-                WriteModeView(studySet: studySet, cards: activeCards)
-            case .match:
-                MatchGameView(studySet: studySet, cards: activeCards)
-            case .test:
-                TestModeView(studySet: studySet, cards: activeCards)
-            case .srs:
-                SRSReviewView(targetStudySet: studySet, showDismissButton: true)
-            case .smartCoach:
-                SmartCoachSessionView(targetStudySet: studySet, showDismissButton: true)
-            }
         }
     }
 
-    private var headerSection: some View {
-        let visibleTags = studySet.tags.filter { tag in
-            guard let folderName = studySet.folder?.name else { return true }
-            return !folderName.localizedCaseInsensitiveContains(tag.name)
+    @ViewBuilder
+    private func studyModeDestination(for mode: StudyModeType, activeItems: [CardDisplayItem]) -> some View {
+        switch mode {
+        case .flashcards:
+            FlashcardsStudyView(
+                studySet: studySet,
+                starredOnly: selectedFilter == .starred,
+                prebuiltItems: activeItems
+            )
+        case .learn:
+            LearnModeView(studySet: studySet, cards: resolveCards(for: activeItems))
+        case .write:
+            WriteModeView(studySet: studySet, cards: resolveCards(for: activeItems))
+        case .match:
+            MatchGameView(studySet: studySet, cards: resolveCards(for: activeItems))
+        case .test:
+            TestModeView(studySet: studySet, cards: resolveCards(for: activeItems))
+        case .srs:
+            SRSReviewView(targetStudySet: studySet, showDismissButton: true)
+        case .smartCoach:
+            SmartCoachSessionView(targetStudySet: studySet, showDismissButton: true)
         }
+    }
 
-        return Section {
+    private func resolveCards(for items: [CardDisplayItem]) -> [Flashcard] {
+        let lookup = Dictionary(uniqueKeysWithValues: studySet.cards.map { ($0.id, $0) })
+        return items.compactMap { lookup[$0.id] }
+    }
+
+    private func headerSection(activeItems: [CardDisplayItem]) -> some View {
+        Section {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 6) {
-                    if let folder = studySet.folder {
-                        Label(folder.name, systemImage: folder.iconName)
+                    if let folderName = snapshot.folderName,
+                       let folderIcon = snapshot.folderIcon,
+                       let folderHex = snapshot.folderColorHex {
+                        Label(folderName, systemImage: folderIcon)
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color(hex: folder.colorHex))
+                            .foregroundStyle(Color(hex: folderHex))
                     }
-                    if !studySet.summary.isEmpty {
-                        Text(studySet.summary)
+                    if !snapshot.summary.isEmpty {
+                        Text(snapshot.summary)
                             .font(.subheadline)
                             .foregroundStyle(YanTheme.mutedInk)
                             .lineLimit(2)
@@ -276,25 +278,24 @@ struct StudySetDetailView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 10) {
-                    let currentStats = stats
                     YanPracticeProgressBar(
-                        mastered: currentStats.mastered,
-                        learning: currentStats.learning,
-                        total: currentStats.total,
+                        mastered: snapshot.metrics.mastered,
+                        learning: snapshot.metrics.learning,
+                        total: snapshot.metrics.total,
                         height: 8
                     )
 
                     HStack(spacing: 8) {
-                        statusStatCell(filter: .unpracticed, count: currentStats.unpracticed)
-                        statusStatCell(filter: .learning, count: currentStats.learning)
-                        statusStatCell(filter: .mastered, count: currentStats.mastered)
+                        statusStatCell(filter: .unpracticed, count: snapshot.metrics.unpracticed)
+                        statusStatCell(filter: .learning, count: snapshot.metrics.learning)
+                        statusStatCell(filter: .mastered, count: snapshot.metrics.mastered)
                     }
                 }
 
-                if !visibleTags.isEmpty {
+                if !snapshot.visibleTags.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
-                            ForEach(visibleTags) { tag in
+                            ForEach(snapshot.visibleTags) { tag in
                                 Text("#\(tag.name)")
                                     .font(.caption2.weight(.semibold))
                                     .padding(.horizontal, 8)
@@ -315,14 +316,14 @@ struct StudySetDetailView: View {
                         Label("開始今日智慧練習", systemImage: "sparkles")
                     }
                     .buttonStyle(YanPrimaryButtonStyle())
-                    .disabled(studySet.cards.isEmpty)
+                    .disabled(snapshot.metrics.total == 0)
 
-                    if selectedFilter != .all && !activeCards.isEmpty {
+                    if selectedFilter != .all && !activeItems.isEmpty {
                         Button {
                             YanHaptics.selection()
                             activeStudyMode = .flashcards
                         } label: {
-                            Label("只練「\(selectedFilter.title)」（\(activeCards.count) 張）", systemImage: "book.pages.fill")
+                            Label("只練「\(selectedFilter.title)」（\(activeItems.count) 張）", systemImage: "book.pages.fill")
                         }
                         .buttonStyle(YanSecondaryButtonStyle())
                     }
@@ -337,7 +338,7 @@ struct StudySetDetailView: View {
         let isSelected = selectedFilter == filter
         return Button {
             YanHaptics.selection()
-            withAnimation(.easeInOut(duration: 0.18)) {
+            withAnimation(.easeInOut(duration: 0.16)) {
                 selectedFilter = (selectedFilter == filter) ? .all : filter
             }
         } label: {
@@ -366,57 +367,57 @@ struct StudySetDetailView: View {
         .buttonStyle(.plain)
     }
 
-    private var modesBentoSection: some View {
-        Section(selectedFilter == .all ? "學習與測驗模式" : "學習與測驗模式（套用「\(selectedFilter.title)」\(activeCards.count) 張）") {
+    private func modesBentoSection(activeItems: [CardDisplayItem], writableCount: Int) -> some View {
+        Section(selectedFilter == .all ? "學習與測驗模式" : "學習與測驗模式（套用「\(selectedFilter.title)」\(activeItems.count) 張）") {
             LazyVGrid(columns: bentoColumns, spacing: 10) {
                 bentoModeCard(
                     title: "自由翻書",
                     subtitle: "左滑下張 · 右滑上張",
                     icon: "book.pages.fill",
                     color: YanTheme.brandRose,
-                    disabled: activeCards.isEmpty
+                    disabled: activeItems.isEmpty
                 ) {
                     activeStudyMode = .flashcards
                 }
 
                 bentoModeCard(
                     title: "FSRS 記憶",
-                    subtitle: "到期 \(FSRSEngine.buildDailyQueue(from: studySet.sortedCards).combinedQueue.count) 張",
+                    subtitle: "到期 \(snapshot.dueCount) 張",
                     icon: "brain.head.profile",
                     color: YanTheme.mauveAccent,
-                    disabled: studySet.cards.isEmpty
+                    disabled: snapshot.metrics.total == 0
                 ) {
                     activeStudyMode = .srs
                 }
 
                 bentoModeCard(
                     title: "選擇題",
-                    subtitle: activeCards.count < 2 ? "需 ≥ 2 張卡" : "圖文四選一",
+                    subtitle: activeItems.count < 2 ? "需 ≥ 2 張卡" : "圖文四選一",
                     icon: "checklist",
                     color: YanTheme.lavenderSlate,
-                    disabled: activeCards.count < 2
+                    disabled: activeItems.count < 2
                 ) {
                     activeStudyMode = .learn
                 }
 
                 bentoModeCard(
                     title: "拼寫輸入",
-                    subtitle: writableCardsCount == 0 ? "需含文字卡" : "打字拼寫練習",
+                    subtitle: writableCount == 0 ? "需含文字卡" : "打字拼寫練習",
                     icon: "keyboard",
                     color: YanTheme.berrySuccess,
-                    disabled: writableCardsCount == 0
+                    disabled: writableCount == 0
                 ) {
                     activeStudyMode = .write
                 }
 
                 bentoModeCard(
                     title: "配對消除",
-                    subtitle: activeCards.count < 2
+                    subtitle: activeItems.count < 2
                         ? "需 ≥ 2 張卡"
-                        : (studySet.bestMatchTime.map { String(format: "最佳 %.1f 秒", $0) } ?? "限時圖文配對"),
+                        : (snapshot.bestMatchTime.map { String(format: "最佳 %.1f 秒", $0) } ?? "限時圖文配對"),
                     icon: "square.grid.2x2.fill",
                     color: YanTheme.apricotWarm,
-                    disabled: activeCards.count < 2
+                    disabled: activeItems.count < 2
                 ) {
                     activeStudyMode = .match
                 }
@@ -426,7 +427,7 @@ struct StudySetDetailView: View {
                     subtitle: "混合測驗批改",
                     icon: "doc.text.magnifyingglass",
                     color: YanTheme.champagneGold,
-                    disabled: activeCards.isEmpty
+                    disabled: activeItems.isEmpty
                 ) {
                     activeStudyMode = .test
                 }
@@ -495,7 +496,7 @@ struct StudySetDetailView: View {
                     let itemCount = count(for: filter)
                     Button {
                         YanHaptics.selection()
-                        withAnimation(.easeInOut(duration: 0.18)) {
+                        withAnimation(.easeInOut(duration: 0.16)) {
                             selectedFilter = filter
                         }
                     } label: {
@@ -525,14 +526,14 @@ struct StudySetDetailView: View {
         }
     }
 
-    private var cardsSection: some View {
+    private func cardsSection(activeItems: [CardDisplayItem]) -> some View {
         Section {
             cardsFilterBar
                 .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 6, trailing: 0))
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
 
-            if activeCards.isEmpty {
+            if activeItems.isEmpty {
                 VStack(spacing: 12) {
                     Text(emptyFilterMessage)
                         .font(.subheadline)
@@ -540,7 +541,7 @@ struct StudySetDetailView: View {
                         .multilineTextAlignment(.center)
                     if selectedFilter == .all {
                         Button("新增第一張單字卡") {
-                            showNewCardSheet = true
+                            activeSheet = .newCard
                         }
                         .buttonStyle(YanPrimaryButtonStyle())
                     } else {
@@ -554,18 +555,33 @@ struct StudySetDetailView: View {
                 .padding(.vertical, 16)
                 .listRowBackground(YanTheme.cardSurface)
             } else {
-                ForEach(activeCards) { card in
-                    cardRow(card)
+                ForEach(activeItems) { item in
+                    StudyCardRowView(
+                        item: item,
+                        onSpeak: {
+                            YanHaptics.selection()
+                            SpeechService.shared.speak(item.term, languageCode: snapshot.frontLang)
+                        },
+                        onToggleStar: {
+                            toggleStar(cardID: item.id)
+                        },
+                        onTap: {
+                            activeSheet = .editCard(item.id)
+                        }
+                    )
+                    .equatable()
                 }
                 .onMove(perform: selectedFilter == .all ? moveCards : nil)
-                .onDelete(perform: deleteCards)
+                .onDelete { offsets in
+                    deleteCards(at: offsets, from: activeItems)
+                }
                 .listRowBackground(YanTheme.cardSurface)
             }
         } header: {
             HStack {
                 Text(selectedFilter == .all
-                     ? "卡片清單（\(activeCards.count)）"
-                     : "\(selectedFilter.title)卡片（\(activeCards.count) / \(studySet.cards.count)）")
+                     ? "卡片清單（\(activeItems.count)）"
+                     : "\(selectedFilter.title)卡片（\(activeItems.count) / \(snapshot.metrics.total)）")
                 Spacer()
                 if isReordering {
                     Button("完成排序") {
@@ -574,7 +590,7 @@ struct StudySetDetailView: View {
                     .font(.caption.weight(.semibold))
                 } else {
                     Button("+ 新增") {
-                        showNewCardSheet = true
+                        activeSheet = .newCard
                     }
                     .font(.caption.weight(.semibold))
                 }
@@ -592,92 +608,16 @@ struct StudySetDetailView: View {
         }
     }
 
-    private func cardRow(_ card: Flashcard) -> some View {
-        let badgeColor = cardStatusColor(card)
-
-        return HStack(alignment: .top, spacing: 12) {
-            if let thumbFile = card.frontImageFile ?? card.backImageFile,
-               let thumb = MediaStore.shared.loadThumbnail(fileName: thumbFile) {
-                Image(uiImage: thumb)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: 52, height: 52)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-            }
-
-            VStack(alignment: .leading, spacing: 5) {
-                Text(card.term.isEmpty ? "（圖片卡片）" : card.term)
-                    .font(.headline)
-                    .foregroundStyle(YanTheme.ink)
-                    .lineLimit(2)
-                Text(card.definition.isEmpty ? "（圖片答案）" : card.definition)
-                    .font(.subheadline)
-                    .foregroundStyle(YanTheme.mutedInk)
-                    .lineLimit(2)
-
-                HStack(spacing: 8) {
-                    Text(card.practiceStatusBadgeTitle)
-                        .font(.caption2.weight(.semibold))
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(badgeColor.opacity(0.15))
-                        .foregroundStyle(badgeColor)
-                        .clipShape(Capsule())
-
-                    Text(card.practiceTimestampLabel())
-                        .font(.caption2)
-                        .foregroundStyle(YanTheme.mutedInk)
-                        .lineLimit(1)
-
-                    if card.hasAnyImage {
-                        Image(systemName: "photo")
-                            .font(.caption2)
-                            .foregroundStyle(YanTheme.mutedInk)
-                            .accessibilityLabel("含照片")
-                    }
-                }
-            }
-
-            Spacer(minLength: 4)
-
-            HStack(spacing: 0) {
-                if !card.term.isEmpty {
-                    YanHitIconButton {
-                        YanHaptics.selection()
-                        SpeechService.shared.speak(card.term, languageCode: studySet.frontLang)
-                    } label: {
-                        Image(systemName: "speaker.wave.2")
-                            .font(.subheadline)
-                            .foregroundStyle(YanTheme.brandRose)
-                    }
-                    .accessibilityLabel("朗讀單字")
-                }
-
-                YanHitIconButton {
-                    YanHaptics.selection()
-                    card.isStarred.toggle()
-                    try? modelContext.save()
-                } label: {
-                    Image(systemName: card.isStarred ? "star.fill" : "star")
-                        .foregroundStyle(card.isStarred ? YanTheme.champagneGold : YanTheme.mutedInk)
-                }
-                .accessibilityLabel(card.isStarred ? "取消星號" : "加入星號")
-            }
-        }
-        .padding(.vertical, 4)
-        .contentShape(Rectangle())
-        .onTapGesture {
-            editingCard = card
-        }
+    private func refreshSnapshot() {
+        snapshot = StudySetViewSnapshot(studySet: studySet)
     }
 
-    private func cardStatusColor(_ card: Flashcard) -> Color {
-        if card.mastery == .mastered {
-            return YanTheme.berrySuccess
-        } else if card.hasBeenPracticed {
-            return YanTheme.apricotWarm
-        } else {
-            return YanTheme.mutedInk
+    private func toggleStar(cardID: UUID) {
+        YanHaptics.selection()
+        snapshot.toggleStar(cardID: cardID)
+        if let card = studySet.cards.first(where: { $0.id == cardID }) {
+            card.isStarred.toggle()
+            try? modelContext.save()
         }
     }
 
@@ -689,6 +629,7 @@ struct StudySetDetailView: View {
         }
         studySet.updatedAt = Date()
         try? modelContext.save()
+        refreshSnapshot()
     }
 
     private func preparePackageExport() {
@@ -701,8 +642,9 @@ struct StudySetDetailView: View {
         }
     }
 
-    private func deleteCards(at offsets: IndexSet) {
-        let targets = offsets.map { activeCards[$0] }
+    private func deleteCards(at offsets: IndexSet, from activeItems: [CardDisplayItem]) {
+        let targetIDs = Set(offsets.map { activeItems[$0].id })
+        let targets = studySet.cards.filter { targetIDs.contains($0.id) }
         for card in targets {
             for file in card.referencedMediaFiles {
                 MediaStore.shared.deleteMedia(fileName: file)
@@ -711,5 +653,96 @@ struct StudySetDetailView: View {
         }
         studySet.updatedAt = Date()
         try? modelContext.save()
+        WidgetSnapshotStore.refreshSnapshot(context: modelContext)
+        refreshSnapshot()
+    }
+}
+
+private struct StudyCardRowView: View, Equatable {
+    let item: CardDisplayItem
+    let onSpeak: () -> Void
+    let onToggleStar: () -> Void
+    let onTap: () -> Void
+
+    static func == (lhs: StudyCardRowView, rhs: StudyCardRowView) -> Bool {
+        lhs.item == rhs.item
+    }
+
+    private var badgeColor: Color {
+        if item.mastery == .mastered {
+            return YanTheme.berrySuccess
+        } else if item.hasBeenPracticed {
+            return YanTheme.apricotWarm
+        } else {
+            return YanTheme.mutedInk
+        }
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            if let thumbFile = item.frontImageFile ?? item.backImageFile,
+               let thumb = MediaStore.shared.loadThumbnail(fileName: thumbFile) {
+                Image(uiImage: thumb)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 52, height: 52)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+            }
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text(item.term.isEmpty ? "（圖片卡片）" : item.term)
+                    .font(.headline)
+                    .foregroundStyle(YanTheme.ink)
+                    .lineLimit(2)
+                Text(item.definition.isEmpty ? "（圖片答案）" : item.definition)
+                    .font(.subheadline)
+                    .foregroundStyle(YanTheme.mutedInk)
+                    .lineLimit(2)
+
+                HStack(spacing: 8) {
+                    Text(item.statusBadgeTitle)
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(badgeColor.opacity(0.15))
+                        .foregroundStyle(badgeColor)
+                        .clipShape(Capsule())
+
+                    Text(item.timestampLabel)
+                        .font(.caption2)
+                        .foregroundStyle(YanTheme.mutedInk)
+                        .lineLimit(1)
+
+                    if item.hasAnyImage {
+                        Image(systemName: "photo")
+                            .font(.caption2)
+                            .foregroundStyle(YanTheme.mutedInk)
+                            .accessibilityLabel("含照片")
+                    }
+                }
+            }
+
+            Spacer(minLength: 4)
+
+            HStack(spacing: 0) {
+                if !item.term.isEmpty {
+                    YanHitIconButton(action: onSpeak) {
+                        Image(systemName: "speaker.wave.2")
+                            .font(.subheadline)
+                            .foregroundStyle(YanTheme.brandRose)
+                    }
+                    .accessibilityLabel("朗讀單字")
+                }
+
+                YanHitIconButton(action: onToggleStar) {
+                    Image(systemName: item.isStarred ? "star.fill" : "star")
+                        .foregroundStyle(item.isStarred ? YanTheme.champagneGold : YanTheme.mutedInk)
+                }
+                .accessibilityLabel(item.isStarred ? "取消星號" : "加入星號")
+            }
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onTap)
     }
 }

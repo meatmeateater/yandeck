@@ -208,27 +208,31 @@ struct MatchGameView: View {
     private func finishGame(pairCount: Int) {
         stopTimer()
         elapsedSeconds = Date().timeIntervalSince(startDate)
-        if let prevBest = studySet.bestMatchTime {
-            if elapsedSeconds < prevBest {
-                studySet.bestMatchTime = elapsedSeconds
-                isNewRecord = true
-            }
-        } else {
-            studySet.bestMatchTime = elapsedSeconds
-            isNewRecord = true
-        }
-
-        modelContext.insert(
-            StudySession(
-                setTitle: studySet.title,
-                mode: .match,
-                totalCards: pairCount,
-                correctCards: pairCount,
-                durationSeconds: max(1, Int(round(elapsedSeconds)))
-            )
-        )
-        try? modelContext.save()
-        WidgetSnapshotStore.refreshSnapshot(context: modelContext)
+        let finalElapsed = elapsedSeconds
+        let prevBest = studySet.bestMatchTime
+        let newRecord = prevBest == nil || finalElapsed < (prevBest ?? .greatestFiniteMagnitude)
+        isNewRecord = newRecord
         isFinished = true
+
+        let targetSet = studySet
+        let ctx = modelContext
+        let title = studySet.title
+        Task { @MainActor in
+            await Task.yield()
+            if newRecord {
+                targetSet.bestMatchTime = finalElapsed
+            }
+            ctx.insert(
+                StudySession(
+                    setTitle: title,
+                    mode: .match,
+                    totalCards: pairCount,
+                    correctCards: pairCount,
+                    durationSeconds: max(1, Int(round(finalElapsed)))
+                )
+            )
+            try? ctx.save()
+            WidgetSnapshotStore.refreshSnapshot(context: ctx)
+        }
     }
 }

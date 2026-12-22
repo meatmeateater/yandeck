@@ -222,4 +222,57 @@ final class MedicalAndClozeTests: XCTestCase {
         XCTAssertEqual(card.occlusions[1].height, expected[1].height, accuracy: 0.0001)
         XCTAssertEqual(card.occlusions[2].width, expected[2].width, accuracy: 0.0001)
     }
+
+    func testStudySetViewSnapshotAndCardDisplayItemPrecomputeAccurately() {
+        let now = Date()
+        let folder = Folder(name: "多益高頻單字", colorHex: "#C85278", iconName: "book.closed.fill")
+        let dupTag = Tag(name: "多益高頻", colorHex: "#C85278")
+        let uniqueTag = Tag(name: "辦公室行政", colorHex: "#8B5897")
+        let set = StudySet(title: "多益 01", summary: "測試", folder: folder, tags: [dupTag, uniqueTag])
+
+        let c1 = Flashcard(
+            term: "comply",
+            definition: "遵守",
+            sortOrder: 0,
+            isStarred: true,
+            occlusions: [OcclusionRect(x: 0.1, y: 0.1, width: 0.2, height: 0.2, label: "A")],
+            studySet: set
+        )
+        let c2 = Flashcard(
+            term: "tentative",
+            definition: "暫定的",
+            sortOrder: 1,
+            mastery: .mastered,
+            srsRepetition: 3,
+            lastReviewedAt: now,
+            studySet: set
+        )
+        let c3 = Flashcard(
+            term: "",
+            definition: "純圖片背面",
+            sortOrder: 2,
+            frontImageFile: "sample.jpg",
+            studySet: set
+        )
+        set.cards = [c3, c2, c1] // intentionally unsorted
+
+        var snapshot = StudySetViewSnapshot(studySet: set, now: now)
+        XCTAssertEqual(snapshot.allCards.map(\.term), ["comply", "tentative", ""])
+        XCTAssertEqual(snapshot.visibleTags.map(\.name), ["辦公室行政"])
+        XCTAssertEqual(snapshot.metrics.total, 3)
+        XCTAssertEqual(snapshot.metrics.unpracticed, 2)
+        XCTAssertEqual(snapshot.metrics.mastered, 1)
+        XCTAssertEqual(snapshot.metrics.starred, 1)
+        XCTAssertEqual(snapshot.metrics.photoCount, 1)
+
+        XCTAssertEqual(snapshot.filteredCards(for: .unpracticed).count, 2)
+        XCTAssertEqual(snapshot.filteredCards(for: .mastered).first?.statusBadgeTitle, "已熟記")
+        XCTAssertTrue(snapshot.filteredCards(for: .mastered).first?.timestampLabel.contains("今天練過") ?? false)
+        XCTAssertEqual(snapshot.allCards.first?.occlusions.count, 1)
+        XCTAssertEqual(snapshot.writableCount(for: snapshot.allCards), 2)
+
+        snapshot.toggleStar(cardID: c2.id)
+        XCTAssertEqual(snapshot.metrics.starred, 2)
+        XCTAssertEqual(snapshot.filteredCards(for: .starred).count, 2)
+    }
 }

@@ -252,12 +252,19 @@ struct TestModeView: View {
                     .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 4, trailing: 0))
                 }
 
+                Button("完成並返回") {
+                    dismiss()
+                }
+                .buttonStyle(YanPrimaryButtonStyle())
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+
                 Button("再考一次") {
                     hasStarted = false
                     result = nil
                     starredWrongDone = false
                 }
-                .buttonStyle(YanPrimaryButtonStyle())
+                .buttonStyle(YanSecondaryButtonStyle(fillsWidth: true))
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 6, trailing: 0))
             }
@@ -316,24 +323,32 @@ struct TestModeView: View {
     private func submitExam() {
         let graded = QuizEngine.gradeTestExam(questions: questions, answers: answers)
         result = graded
-        for item in graded.items {
-            if let card = cards.first(where: { $0.id == item.question.cardID }) {
-                FSRSEngine.applyQuizOutcome(isCorrect: item.isCorrect, to: card)
-            }
-        }
         YanHaptics.success()
+
         let duration = max(1, Int(Date().timeIntervalSince(sessionStart)))
-        modelContext.insert(
-            StudySession(
-                setTitle: studySet.title,
-                mode: .test,
-                totalCards: graded.totalCount,
-                correctCards: graded.correctCount,
-                durationSeconds: duration
+        let ctx = modelContext
+        let targetCards = cards
+        let title = studySet.title
+        Task { @MainActor in
+            await Task.yield()
+            let now = Date()
+            for item in graded.items {
+                if let card = targetCards.first(where: { $0.id == item.question.cardID }) {
+                    FSRSEngine.applyQuizOutcome(isCorrect: item.isCorrect, to: card, now: now)
+                }
+            }
+            ctx.insert(
+                StudySession(
+                    setTitle: title,
+                    mode: .test,
+                    totalCards: graded.totalCount,
+                    correctCards: graded.correctCount,
+                    durationSeconds: duration
+                )
             )
-        )
-        try? modelContext.save()
-        WidgetSnapshotStore.refreshSnapshot(context: modelContext)
+            try? ctx.save()
+            WidgetSnapshotStore.refreshSnapshot(context: ctx)
+        }
     }
 
     private func starWrongCards(_ ids: [UUID]) {

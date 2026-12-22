@@ -44,13 +44,15 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
 
     func stop() {
         guard let synthesizer, isSpeaking || synthesizer.isSpeaking else {
-            isSpeaking = false
+            if isSpeaking { isSpeaking = false }
             return
         }
         if synthesizer.isSpeaking {
             synthesizer.stopSpeaking(at: .immediate)
         }
-        isSpeaking = false
+        if isSpeaking {
+            isSpeaking = false
+        }
     }
 
     private func configurePlaybackSessionIfNeeded() {

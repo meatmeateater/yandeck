@@ -5,17 +5,13 @@ struct FlashcardsStudyView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
 
-    let studySet: StudySet
+    let setTitle: String
+    let frontLang: String
+    let backLang: String
+    let initialItems: [CardDisplayItem]
     let starredOnly: Bool
-    let customCards: [Flashcard]?
 
-    init(studySet: StudySet, starredOnly: Bool = false, customCards: [Flashcard]? = nil) {
-        self.studySet = studySet
-        self.starredOnly = starredOnly
-        self.customCards = customCards
-    }
-
-    @State private var deck: [Flashcard] = []
+    @State private var deck: [CardDisplayItem] = []
     @State private var currentIndex = 0
     @State private var isFlipped = false
     @State private var dragOffset: CGSize = .zero
@@ -24,23 +20,64 @@ struct FlashcardsStudyView: View {
     @State private var isShuffled = false
     @State private var autoSpeakOnFlip = false
     @State private var sessionStart = Date()
+    @State private var pendingEdits: [UUID: PendingCardEdit] = [:]
+    @State private var didCommitAndExit = false
 
-    @State private var speechService = SpeechService.shared
-    @State private var audioService = AudioRecorderService.shared
+    struct PendingCardEdit {
+        var isStarred: Bool?
+        var mastery: MasteryLevel?
+    }
+
+    init(
+        setTitle: String,
+        frontLang: String,
+        backLang: String,
+        items: [CardDisplayItem],
+        starredOnly: Bool = false
+    ) {
+        self.setTitle = setTitle
+        self.frontLang = frontLang
+        self.backLang = backLang
+        self.initialItems = items
+        self.starredOnly = starredOnly
+        _deck = State(initialValue: items)
+    }
+
+    init(
+        studySet: StudySet,
+        starredOnly: Bool = false,
+        customCards: [Flashcard]? = nil,
+        prebuiltItems: [CardDisplayItem]? = nil
+    ) {
+        self.setTitle = studySet.title
+        self.frontLang = studySet.frontLang
+        self.backLang = studySet.backLang
+        self.starredOnly = starredOnly
+        let resolved: [CardDisplayItem]
+        if let prebuiltItems {
+            resolved = prebuiltItems
+        } else {
+            let source = customCards ?? (starredOnly ? studySet.starredCards : studySet.sortedCards)
+            resolved = CardDisplayItem.makeList(
+                from: source,
+                defaultSetTitle: studySet.title,
+                frontLang: studySet.frontLang,
+                backLang: studySet.backLang
+            )
+        }
+        self.initialItems = resolved
+        _deck = State(initialValue: resolved)
+    }
 
     private var masteredInDeckCount: Int {
-        deck.filter { $0.mastery == .mastered }.count
+        deck.reduce(0) { $0 + ($1.mastery == .mastered ? 1 : 0) }
     }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 16) {
                 if deck.isEmpty {
-                    ContentUnavailableView(
-                        starredOnly ? "沒有星號卡片" : "學習集尚無卡片",
-                        systemImage: "rectangle.on.rectangle.slash",
-                        description: Text(starredOnly ? "請先在卡片上點選 ⭐ 星號再進行重點複習。" : "請先新增至少一張單字卡。")
-                    )
+                    emptyStateView
                 } else if isFinished {
                     summaryView
                 } else {
@@ -52,13 +89,12 @@ struct FlashcardsStudyView: View {
             .padding(.horizontal, 18)
             .padding(.vertical, 12)
             .background(YanTheme.canvasGradient.ignoresSafeArea())
-            .navigationTitle(studySet.title)
+            .navigationTitle(setTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("結束") {
-                        stopAudio()
-                        dismiss()
+                        closeAndCommit()
                     }
                     .foregroundStyle(YanTheme.brandRose)
                 }
@@ -85,12 +121,26 @@ struct FlashcardsStudyView: View {
                     }
                 }
             }
-            .onAppear {
-                loadDeck()
-            }
             .onDisappear {
-                stopAudio()
+                if !didCommitAndExit {
+                    stopAudio()
+                    scheduleDeferredCommitIfNeeded(recordSession: isFinished)
+                }
             }
+        }
+    }
+
+    private var emptyStateView: some View {
+        VStack(spacing: 16) {
+            ContentUnavailableView(
+                starredOnly ? "沒有星號卡片" : "學習集尚無卡片",
+                systemImage: "rectangle.on.rectangle.slash",
+                description: Text(starredOnly ? "請先在卡片上點選 ⭐ 星號再進行重點複習。" : "請先新增至少一張單字卡。")
+            )
+            Button("返回") {
+                closeAndCommit()
+            }
+            .buttonStyle(YanPrimaryButtonStyle())
         }
     }
 
@@ -114,10 +164,10 @@ struct FlashcardsStudyView: View {
     }
 
     private var cardDeckArea: some View {
-        let card = deck[currentIndex]
-        let backImage = card.backImageFile ?? (card.occlusions.isEmpty ? nil : card.frontImageFile)
-        let turnAngle = Double(max(min(dragOffset.width / 11.0, 24), -24))
-        let pageFade = max(0.80, 1.0 - abs(Double(dragOffset.width)) / 920.0)
+        let item = deck[currentIndex]
+        let backImage = item.backImageFile ?? (item.occlusions.isEmpty ? nil : item.frontImageFile)
+        let swipeAngle = Double(max(min(dragOffset.width / 28.0, 10), -10))
+        let pageFade = max(0.82, 1.0 - abs(Double(dragOffset.width)) / 920.0)
 
         return ZStack {
             if currentIndex + 1 < deck.count {
@@ -131,57 +181,53 @@ struct FlashcardsStudyView: View {
                     .offset(y: 10)
             }
 
-            ZStack {
-                cardFace(
-                    badge: "正面",
-                    text: card.term,
-                    morphology: card.phoneticOrMorphology,
-                    imageFile: card.frontImageFile,
-                    occlusions: card.occlusions,
-                    revealOcclusions: false,
-                    notes: nil,
-                    languageCode: studySet.frontLang,
-                    customAudioFile: card.customAudioFile,
-                    isStarred: card.isStarred,
-                    onToggleStar: { toggleStar(card) }
-                )
-                .opacity(isFlipped ? 0 : 1)
-
-                cardFace(
-                    badge: "背面",
-                    text: card.definition,
-                    morphology: card.phoneticOrMorphology,
-                    imageFile: backImage,
-                    occlusions: card.backImageFile == nil ? card.occlusions : [],
-                    revealOcclusions: true,
-                    notes: card.notes.isEmpty ? nil : card.notes,
-                    languageCode: studySet.backLang,
-                    customAudioFile: card.customAudioFile,
-                    isStarred: card.isStarred,
-                    onToggleStar: { toggleStar(card) }
-                )
-                .rotation3DEffect(.degrees(180), axis: (x: 0, y: 1, z: 0))
-                .opacity(isFlipped ? 1 : 0)
+            // Single-face lazy rendering avoids mounting & measuring both front/back trees during transitions
+            Group {
+                if isFlipped {
+                    cardFace(
+                        badge: "背面",
+                        text: item.definition,
+                        morphology: item.phoneticOrMorphology,
+                        imageFile: backImage,
+                        occlusions: item.backImageFile == nil ? item.occlusions : [],
+                        revealOcclusions: true,
+                        notes: item.notes.isEmpty ? nil : item.notes,
+                        languageCode: backLang,
+                        customAudioFile: item.customAudioFile,
+                        isStarred: item.isStarred,
+                        onToggleStar: { toggleStar(at: currentIndex) }
+                    )
+                    .rotation3DEffect(.degrees(180), axis: (x: 0, y: 1, z: 0))
+                } else {
+                    cardFace(
+                        badge: "正面",
+                        text: item.term,
+                        morphology: item.phoneticOrMorphology,
+                        imageFile: item.frontImageFile,
+                        occlusions: item.occlusions,
+                        revealOcclusions: false,
+                        notes: nil,
+                        languageCode: frontLang,
+                        customAudioFile: item.customAudioFile,
+                        isStarred: item.isStarred,
+                        onToggleStar: { toggleStar(at: currentIndex) }
+                    )
+                }
             }
+            .id(item.id)
             .rotation3DEffect(
                 .degrees(isFlipped ? 180 : 0),
                 axis: (x: 0, y: 1, z: 0),
-                perspective: 0.65
+                perspective: 0.5
             )
             .offset(x: dragOffset.width)
-            .rotation3DEffect(
-                .degrees(turnAngle),
-                axis: (x: 0, y: 1, z: 0),
-                anchor: dragOffset.width >= 0 ? .leading : .trailing,
-                perspective: 0.55
-            )
+            .rotationEffect(.degrees(swipeAngle))
             .opacity(pageFade)
             .gesture(
                 DragGesture(minimumDistance: 16)
                     .onChanged { value in
                         guard !isAnimatingTurn else { return }
                         if value.translation.width > 0 && currentIndex == 0 {
-                            // Physical book cover resistance when swiping right at the first page
                             dragOffset = CGSize(width: value.translation.width * 0.22, height: 0)
                         } else {
                             dragOffset = CGSize(width: value.translation.width, height: 0)
@@ -198,14 +244,14 @@ struct FlashcardsStudyView: View {
                         } else if (dx > 55 || predicted > 105) && currentIndex > 0 {
                             turnPage(forward: false)
                         } else {
-                            withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                            withAnimation(.spring(response: 0.3, dampingFraction: 0.84)) {
                                 dragOffset = .zero
                             }
                         }
                     }
             )
             .onTapGesture {
-                flipActiveCard(card)
+                flipActiveCard(item)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -224,7 +270,8 @@ struct FlashcardsStudyView: View {
         isStarred: Bool,
         onToggleStar: @escaping () -> Void
     ) -> some View {
-        let hasImage = imageFile != nil && MediaStore.shared.loadImage(fileName: imageFile) != nil
+        let uiImage = imageFile.flatMap { MediaStore.shared.loadImage(fileName: $0) }
+        let hasImage = uiImage != nil
         let hasText = !text.isEmpty
 
         return VStack(spacing: 12) {
@@ -240,18 +287,17 @@ struct FlashcardsStudyView: View {
                 if hasText {
                     YanHitIconButton {
                         YanHaptics.selection()
-                        speechService.speak(text, languageCode: languageCode, slow: false)
+                        SpeechService.shared.speak(text, languageCode: languageCode, slow: false)
                     } label: {
-                        Image(systemName: speechService.isSpeaking ? "speaker.wave.3.fill" : "speaker.wave.2.fill")
+                        Image(systemName: "speaker.wave.2.fill")
                             .font(.body.weight(.semibold))
                             .foregroundStyle(YanTheme.brandRose)
-                            .symbolEffect(.pulse, isActive: speechService.isSpeaking)
                     }
                     .accessibilityLabel("正常語速朗讀")
 
                     YanHitIconButton {
                         YanHaptics.selection()
-                        speechService.speak(text, languageCode: languageCode, slow: true)
+                        SpeechService.shared.speak(text, languageCode: languageCode, slow: true)
                     } label: {
                         Image(systemName: "tortoise.fill")
                             .font(.subheadline)
@@ -263,9 +309,9 @@ struct FlashcardsStudyView: View {
                 if let customAudioFile {
                     YanHitIconButton {
                         YanHaptics.selection()
-                        audioService.play(fileName: customAudioFile)
+                        AudioRecorderService.shared.play(fileName: customAudioFile)
                     } label: {
-                        Image(systemName: audioService.isPlaying ? "stop.circle.fill" : "mic.circle.fill")
+                        Image(systemName: "mic.circle.fill")
                             .font(.body.weight(.semibold))
                             .foregroundStyle(YanTheme.mauveAccent)
                     }
@@ -287,7 +333,7 @@ struct FlashcardsStudyView: View {
 
             Spacer(minLength: 4)
 
-            if let imageFile, let uiImage = MediaStore.shared.loadImage(fileName: imageFile) {
+            if let uiImage {
                 Group {
                     if !occlusions.isEmpty {
                         let aspect = max(uiImage.size.width, 1) / max(uiImage.size.height, 1)
@@ -309,13 +355,7 @@ struct FlashcardsStudyView: View {
             }
 
             if hasText {
-                ViewThatFits(in: .vertical) {
-                    wordContentBlock(text: text, morphology: morphology, notes: notes, hasImage: hasImage)
-                    ScrollView {
-                        wordContentBlock(text: text, morphology: morphology, notes: notes, hasImage: hasImage)
-                    }
-                    .frame(maxHeight: hasImage ? 150 : 260)
-                }
+                wordContentBlock(text: text, morphology: morphology, notes: notes, hasImage: hasImage)
             } else if let notes {
                 Text(notes)
                     .font(.callout)
@@ -338,7 +378,7 @@ struct FlashcardsStudyView: View {
             RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .stroke(YanTheme.border, lineWidth: 1)
         )
-        .shadow(color: YanTheme.brandRose.opacity(0.08), radius: 16, y: 6)
+        .shadow(color: YanTheme.brandRose.opacity(0.06), radius: 6, y: 3)
     }
 
     @ViewBuilder
@@ -352,6 +392,7 @@ struct FlashcardsStudyView: View {
                 )
                 .multilineTextAlignment(.center)
                 .foregroundStyle(YanTheme.ink)
+                .minimumScaleFactor(0.75)
                 .frame(maxWidth: .infinity)
 
             if !morphology.isEmpty {
@@ -377,8 +418,8 @@ struct FlashcardsStudyView: View {
     }
 
     private var bottomPageBar: some View {
-        let activeCard = deck[currentIndex]
-        let isMastered = activeCard.mastery == .mastered
+        let activeItem = deck[currentIndex]
+        let isMastered = activeItem.mastery == .mastered
 
         return HStack(spacing: 10) {
             Button {
@@ -396,8 +437,7 @@ struct FlashcardsStudyView: View {
 
             Button {
                 YanHaptics.selection()
-                activeCard.mastery = isMastered ? .learning : .mastered
-                try? modelContext.save()
+                toggleMastered(at: currentIndex)
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: isMastered ? "checkmark.circle.fill" : "circle")
@@ -423,7 +463,7 @@ struct FlashcardsStudyView: View {
     }
 
     private var summaryView: some View {
-        VStack(spacing: 20) {
+        VStack(spacing: 18) {
             Image(systemName: "book.pages.fill")
                 .font(.system(size: 54))
                 .foregroundStyle(YanTheme.brandRose)
@@ -456,10 +496,15 @@ struct FlashcardsStudyView: View {
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 16).stroke(YanTheme.border, lineWidth: 1))
 
+            Button("完成並返回") {
+                closeAndCommit()
+            }
+            .buttonStyle(YanPrimaryButtonStyle())
+
             Button("從頭再翻一輪") {
                 restartRound(onlyUnlearned: false)
             }
-            .buttonStyle(YanPrimaryButtonStyle())
+            .buttonStyle(YanSecondaryButtonStyle(fillsWidth: true))
 
             if !deck.isEmpty {
                 Button("返回最後一張繼續看") {
@@ -470,9 +515,9 @@ struct FlashcardsStudyView: View {
                 .buttonStyle(YanSecondaryButtonStyle(fillsWidth: true))
             }
 
-            let unmastered = deck.filter { $0.mastery != .mastered }
-            if !unmastered.isEmpty && unmastered.count < deck.count {
-                Button("只複習尚未熟記卡片（\(unmastered.count) 張）") {
+            let unmasteredCount = deck.reduce(0) { $0 + ($1.mastery != .mastered ? 1 : 0) }
+            if unmasteredCount > 0 && unmasteredCount < deck.count {
+                Button("只複習尚未熟記卡片（\(unmasteredCount) 張）") {
                     restartRound(onlyUnlearned: true)
                 }
                 .buttonStyle(YanSecondaryButtonStyle(fillsWidth: true))
@@ -482,20 +527,20 @@ struct FlashcardsStudyView: View {
     }
 
     private func stopAudio() {
-        speechService.stop()
-        audioService.stopAll()
+        SpeechService.shared.stop()
+        AudioRecorderService.shared.stopAll()
     }
 
-    private func flipActiveCard(_ card: Flashcard) {
+    private func flipActiveCard(_ item: CardDisplayItem) {
         YanHaptics.flip()
-        withAnimation(.spring(response: 0.42, dampingFraction: 0.82)) {
+        withAnimation(.spring(response: 0.36, dampingFraction: 0.84)) {
             isFlipped.toggle()
         }
         if autoSpeakOnFlip {
-            let text = isFlipped ? card.definition : card.term
-            let lang = isFlipped ? studySet.backLang : studySet.frontLang
+            let text = isFlipped ? item.definition : item.term
+            let lang = isFlipped ? backLang : frontLang
             if !text.isEmpty {
-                speechService.speak(text, languageCode: lang)
+                SpeechService.shared.speak(text, languageCode: lang)
             }
         }
     }
@@ -503,7 +548,7 @@ struct FlashcardsStudyView: View {
     private func turnPage(forward: Bool) {
         guard !isAnimatingTurn else { return }
         if !forward && currentIndex == 0 {
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
                 dragOffset = .zero
             }
             return
@@ -513,32 +558,29 @@ struct FlashcardsStudyView: View {
         isAnimatingTurn = true
         YanHaptics.pageTurn()
 
-        // Left swipe -> forward (exit left -430, enter from right +180)
-        // Right swipe -> backward (exit right +430, enter from left -180)
         let exitX: CGFloat = forward ? -430 : 430
-        withAnimation(.easeIn(duration: 0.17)) {
+        withAnimation(.easeIn(duration: 0.16)) {
             dragOffset = CGSize(width: exitX, height: 0)
         }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.17) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
             isFlipped = false
             if forward {
                 if currentIndex + 1 < deck.count {
                     currentIndex += 1
                     dragOffset = CGSize(width: 180, height: 0)
-                    withAnimation(.spring(response: 0.34, dampingFraction: 0.85)) {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
                         dragOffset = .zero
                     }
                 } else {
                     dragOffset = .zero
-                    recordSession()
                     YanHaptics.success()
                     isFinished = true
                 }
             } else {
                 currentIndex = max(0, currentIndex - 1)
                 dragOffset = CGSize(width: -180, height: 0)
-                withAnimation(.spring(response: 0.34, dampingFraction: 0.85)) {
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
                     dragOffset = .zero
                 }
             }
@@ -546,51 +588,123 @@ struct FlashcardsStudyView: View {
         }
     }
 
-    private func loadDeck() {
-        let base = customCards ?? (starredOnly ? studySet.starredCards : studySet.sortedCards)
-        deck = isShuffled ? base.shuffled() : base
-        currentIndex = 0
-        isFlipped = false
-        dragOffset = .zero
-        isAnimatingTurn = false
-        isFinished = false
-        sessionStart = Date()
-    }
-
-    private func restartRound(onlyUnlearned: Bool) {
-        let base = customCards ?? (starredOnly ? studySet.starredCards : studySet.sortedCards)
-        let filtered = onlyUnlearned ? base.filter { $0.mastery != .mastered } : base
-        deck = isShuffled ? filtered.shuffled() : filtered
-        currentIndex = 0
-        isFlipped = false
-        dragOffset = .zero
-        isAnimatingTurn = false
-        isFinished = false
-        sessionStart = Date()
-    }
-
     private func toggleShuffle() {
         YanHaptics.selection()
         isShuffled.toggle()
-        loadDeck()
+        deck = isShuffled ? deck.shuffled() : deck.sorted { $0.sortOrder < $1.sortOrder }
+        currentIndex = 0
+        isFlipped = false
+        dragOffset = .zero
+        isAnimatingTurn = false
+        isFinished = false
     }
 
-    private func toggleStar(_ card: Flashcard) {
-        card.isStarred.toggle()
-        try? modelContext.save()
+    private func restartRound(onlyUnlearned: Bool) {
+        let base = onlyUnlearned ? deck.filter { $0.mastery != .mastered } : initialItems
+        let synced = base.map { item -> CardDisplayItem in
+            guard let edit = pendingEdits[item.id] else { return item }
+            var copy = item
+            if let s = edit.isStarred { copy.isStarred = s }
+            if let m = edit.mastery { copy.mastery = m }
+            return copy
+        }
+        deck = isShuffled ? synced.shuffled() : synced
+        currentIndex = 0
+        isFlipped = false
+        dragOffset = .zero
+        isAnimatingTurn = false
+        isFinished = false
+        sessionStart = Date()
     }
 
-    private func recordSession() {
+    private func toggleStar(at index: Int) {
+        guard deck.indices.contains(index) else { return }
+        let newValue = !deck[index].isStarred
+        deck[index].isStarred = newValue
+        let id = deck[index].id
+        var edit = pendingEdits[id] ?? PendingCardEdit()
+        edit.isStarred = newValue
+        pendingEdits[id] = edit
+    }
+
+    private func toggleMastered(at index: Int) {
+        guard deck.indices.contains(index) else { return }
+        let newLevel: MasteryLevel = deck[index].mastery == .mastered ? .learning : .mastered
+        deck[index].mastery = newLevel
+        let id = deck[index].id
+        var edit = pendingEdits[id] ?? PendingCardEdit()
+        edit.mastery = newLevel
+        pendingEdits[id] = edit
+    }
+
+    private func closeAndCommit() {
+        guard !didCommitAndExit else { return }
+        didCommitAndExit = true
+        stopAudio()
+        let record = isFinished
+        dismiss()
+        scheduleDeferredCommitIfNeeded(recordSession: record)
+    }
+
+    private func scheduleDeferredCommitIfNeeded(recordSession: Bool) {
+        let edits = pendingEdits
+        pendingEdits.removeAll()
+        guard !edits.isEmpty || recordSession else { return }
+
+        let ctx = modelContext
+        let title = setTitle
+        let total = deck.count
+        let mastered = masteredInDeckCount
         let duration = max(1, Int(Date().timeIntervalSince(sessionStart)))
-        let session = StudySession(
-            setTitle: studySet.title,
-            mode: .flashcards,
-            totalCards: deck.count,
-            correctCards: masteredInDeckCount,
-            durationSeconds: duration
-        )
-        modelContext.insert(session)
-        try? modelContext.save()
-        WidgetSnapshotStore.refreshSnapshot(context: modelContext)
+
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(320))
+            Self.persistChanges(
+                edits: edits,
+                recordSession: recordSession,
+                setTitle: title,
+                totalCards: total,
+                masteredCards: mastered,
+                durationSeconds: duration,
+                context: ctx
+            )
+        }
+    }
+
+    @MainActor
+    private static func persistChanges(
+        edits: [UUID: PendingCardEdit],
+        recordSession: Bool,
+        setTitle: String,
+        totalCards: Int,
+        masteredCards: Int,
+        durationSeconds: Int,
+        context: ModelContext
+    ) {
+        if !edits.isEmpty {
+            let cards = (try? context.fetch(FetchDescriptor<Flashcard>())) ?? []
+            for card in cards {
+                guard let edit = edits[card.id] else { continue }
+                if let starred = edit.isStarred {
+                    card.isStarred = starred
+                }
+                if let mastery = edit.mastery {
+                    card.mastery = mastery
+                }
+            }
+        }
+        if recordSession {
+            context.insert(
+                StudySession(
+                    setTitle: setTitle,
+                    mode: .flashcards,
+                    totalCards: totalCards,
+                    correctCards: masteredCards,
+                    durationSeconds: durationSeconds
+                )
+            )
+        }
+        try? context.save()
+        WidgetSnapshotStore.refreshSnapshot(context: context)
     }
 }

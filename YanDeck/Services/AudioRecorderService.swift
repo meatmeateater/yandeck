@@ -90,7 +90,9 @@ final class AudioRecorderService: NSObject, AVAudioRecorderDelegate, AVAudioPlay
         guard let recorder else { return nil }
         recorder.stop()
         self.recorder = nil
-        isRecording = false
+        if isRecording {
+            isRecording = false
+        }
         let fileName = activeFileName
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         return fileName
@@ -129,9 +131,12 @@ final class AudioRecorderService: NSObject, AVAudioRecorderDelegate, AVAudioPlay
     }
 
     func stopPlayback() {
+        guard player != nil || isPlaying else { return }
         player?.stop()
         player = nil
-        isPlaying = false
+        if isPlaying {
+            isPlaying = false
+        }
     }
 
     func stopAll() {

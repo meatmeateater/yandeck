@@ -23,7 +23,7 @@ struct SmartCoachSessionView: View {
     @State private var pendingRatings: [(card: Flashcard, rating: SRSRating)] = []
     @State private var sessionRecorded = false
     @State private var smoothedMessage: String?
-    @State private var showClassicFSRS = false
+    @State private var usePureFlipMode = false
     @State private var sessionStart = Date()
 
     @State private var speechService = SpeechService.shared
@@ -56,67 +56,75 @@ struct SmartCoachSessionView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 14) {
-                if tasks.isEmpty {
-                    emptyCompletedView
-                } else if currentIndex >= tasks.count {
-                    finishedView
-                } else {
-                    if let dailySummary, dailySummary.needsBacklogSmoothing && currentIndex == 0 {
-                        backlogShieldBanner(count: dailySummary.dueReviews.count)
+        Group {
+            if usePureFlipMode {
+                SRSReviewView(
+                    targetStudySet: targetStudySet,
+                    showDismissButton: showDismissButton,
+                    onSwitchToCoach: {
+                        usePureFlipMode = false
+                        loadCoachQueue()
                     }
-                    if let smoothedMessage {
-                        Text(smoothedMessage)
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(YanTheme.berrySuccess)
-                    }
-                    headerBar
-                    activeTaskView(tasks[currentIndex])
-                }
-            }
-            .padding()
-            .background(YanTheme.canvasGradient.ignoresSafeArea())
-            .navigationTitle(targetStudySet?.title ?? "今日智慧複習")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if showDismissButton {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("關閉") {
-                            speechService.stop()
-                            commitSessionIfNeeded()
-                            dismiss()
+                )
+            } else {
+                NavigationStack {
+                    VStack(spacing: 14) {
+                        if tasks.isEmpty {
+                            emptyCompletedView
+                        } else if currentIndex >= tasks.count {
+                            finishedView
+                        } else {
+                            if let dailySummary, dailySummary.needsBacklogSmoothing && currentIndex == 0 {
+                                backlogShieldBanner(count: dailySummary.dueReviews.count)
+                            }
+                            if let smoothedMessage {
+                                Text(smoothedMessage)
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(YanTheme.berrySuccess)
+                            }
+                            headerBar
+                            activeTaskView(tasks[currentIndex])
                         }
-                        .foregroundStyle(YanTheme.brandRose)
                     }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showClassicFSRS = true
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "rectangle.2.swap")
-                                .font(.caption.weight(.semibold))
-                            Text("純翻卡")
-                                .font(.caption.weight(.semibold))
+                    .padding()
+                    .background(YanTheme.canvasGradient.ignoresSafeArea())
+                    .navigationTitle(targetStudySet?.title ?? "今日智慧複習")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        if showDismissButton {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("關閉") {
+                                    closeAndCommit()
+                                }
+                                .foregroundStyle(YanTheme.brandRose)
+                            }
                         }
-                        .foregroundStyle(YanTheme.brandRose)
-                        .padding(.horizontal, 6)
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button {
+                                speechService.stop()
+                                scheduleDeferredCommit()
+                                usePureFlipMode = true
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "rectangle.2.swap")
+                                        .font(.caption.weight(.semibold))
+                                    Text("純翻卡")
+                                        .font(.caption.weight(.semibold))
+                                }
+                                .foregroundStyle(YanTheme.brandRose)
+                                .padding(.horizontal, 6)
+                            }
+                            .accessibilityLabel("切換為純翻卡 FSRS 模式")
+                        }
                     }
-                    .accessibilityLabel("切換為純翻卡 FSRS 模式")
+                    .onAppear {
+                        loadCoachQueue()
+                    }
+                    .onDisappear {
+                        speechService.stop()
+                        scheduleDeferredCommit()
+                    }
                 }
-            }
-            .sheet(isPresented: $showClassicFSRS, onDismiss: {
-                loadCoachQueue()
-            }) {
-                SRSReviewView(targetStudySet: targetStudySet, showDismissButton: true)
-            }
-            .onAppear {
-                loadCoachQueue()
-            }
-            .onDisappear {
-                speechService.stop()
-                commitSessionIfNeeded()
             }
         }
     }
@@ -595,13 +603,12 @@ struct SmartCoachSessionView: View {
             )
             if showDismissButton {
                 Button("完成並返回學習集") {
-                    commitSessionIfNeeded()
-                    dismiss()
+                    closeAndCommit()
                 }
                 .buttonStyle(YanPrimaryButtonStyle())
             } else if let selectedTab {
                 Button("返回學習集首頁") {
-                    commitSessionIfNeeded()
+                    scheduleDeferredCommit()
                     selectedTab.wrappedValue = 0
                 }
                 .buttonStyle(YanPrimaryButtonStyle())
@@ -627,13 +634,12 @@ struct SmartCoachSessionView: View {
                 .foregroundStyle(YanTheme.mutedInk)
             if showDismissButton {
                 Button("完成並返回學習集") {
-                    commitSessionIfNeeded()
-                    dismiss()
+                    closeAndCommit()
                 }
                 .buttonStyle(YanPrimaryButtonStyle())
             } else if let selectedTab {
                 Button("返回學習集首頁") {
-                    commitSessionIfNeeded()
+                    scheduleDeferredCommit()
                     selectedTab.wrappedValue = 0
                 }
                 .buttonStyle(YanPrimaryButtonStyle())
@@ -776,8 +782,55 @@ struct SmartCoachSessionView: View {
         resetPerTaskState()
 
         if currentIndex >= tasks.count && completedCount > 0 {
-            commitSessionIfNeeded(recordSession: true)
             YanHaptics.success()
+            Task { @MainActor in
+                await Task.yield()
+                commitSessionIfNeeded(recordSession: true)
+            }
+        }
+    }
+
+    private func closeAndCommit() {
+        speechService.stop()
+        dismiss()
+        scheduleDeferredCommit()
+    }
+
+    private func scheduleDeferredCommit() {
+        guard !pendingRatings.isEmpty || (!sessionRecorded && completedCount > 0) else {
+            return
+        }
+        let ratingsSnapshot = pendingRatings
+        pendingRatings.removeAll()
+        let shouldRecord = !sessionRecorded && completedCount > 0
+        if shouldRecord {
+            sessionRecorded = true
+        }
+        let total = completedCount
+        let correct = correctCount
+        let title = targetStudySet?.title ?? "每日智慧練習"
+        let now = Date()
+        let duration = max(1, Int(now.timeIntervalSince(sessionStart)))
+        let ctx = modelContext
+
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(320))
+            for entry in ratingsSnapshot {
+                FSRSEngine.apply(rating: entry.rating, to: entry.card, now: now)
+            }
+            if shouldRecord {
+                ctx.insert(
+                    StudySession(
+                        setTitle: title,
+                        mode: .smartCoach,
+                        totalCards: total,
+                        correctCards: correct,
+                        durationSeconds: duration
+                    )
+                )
+            }
+            try? ctx.save()
+            WidgetSnapshotStore.refreshSnapshot(context: ctx)
         }
     }
 

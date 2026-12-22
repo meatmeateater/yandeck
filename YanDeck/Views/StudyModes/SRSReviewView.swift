@@ -7,6 +7,7 @@ struct SRSReviewView: View {
 
     let targetStudySet: StudySet?
     let showDismissButton: Bool
+    var onSwitchToCoach: (() -> Void)? = nil
 
     @State private var fetchedAllCards: [Flashcard] = []
     @State private var queue: [Flashcard] = []
@@ -21,9 +22,14 @@ struct SRSReviewView: View {
     @State private var smoothedMessage: String?
     @State private var sessionStart = Date()
 
-    init(targetStudySet: StudySet? = nil, showDismissButton: Bool = false) {
+    init(
+        targetStudySet: StudySet? = nil,
+        showDismissButton: Bool = false,
+        onSwitchToCoach: (() -> Void)? = nil
+    ) {
         self.targetStudySet = targetStudySet
         self.showDismissButton = showDismissButton
+        self.onSwitchToCoach = onSwitchToCoach
     }
 
     var body: some View {
@@ -37,8 +43,7 @@ struct SRSReviewView: View {
                     )
                     if showDismissButton {
                         Button("完成並返回") {
-                            commitSessionIfNeeded()
-                            dismiss()
+                            closeAndCommit()
                         }
                         .buttonStyle(YanPrimaryButtonStyle())
                     }
@@ -80,12 +85,29 @@ struct SRSReviewView: View {
                 if showDismissButton {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("關閉") {
-                            SpeechService.shared.stop()
-                            AudioRecorderService.shared.stopAll()
-                            commitSessionIfNeeded()
-                            dismiss()
+                            closeAndCommit()
                         }
                         .foregroundStyle(YanTheme.brandRose)
+                    }
+                }
+                if let onSwitchToCoach {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            SpeechService.shared.stop()
+                            AudioRecorderService.shared.stopAll()
+                            scheduleDeferredCommit()
+                            onSwitchToCoach()
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "sparkles")
+                                    .font(.caption.weight(.semibold))
+                                Text("智慧題型")
+                                    .font(.caption.weight(.semibold))
+                            }
+                            .foregroundStyle(YanTheme.brandRose)
+                            .padding(.horizontal, 6)
+                        }
+                        .accessibilityLabel("切換回智慧練習模式")
                     }
                 }
             }
@@ -95,7 +117,7 @@ struct SRSReviewView: View {
             .onDisappear {
                 SpeechService.shared.stop()
                 AudioRecorderService.shared.stopAll()
-                commitSessionIfNeeded()
+                scheduleDeferredCommit()
             }
         }
     }
@@ -351,8 +373,7 @@ struct SRSReviewView: View {
                 .foregroundStyle(YanTheme.mutedInk)
             if showDismissButton {
                 Button("完成並返回") {
-                    commitSessionIfNeeded()
-                    dismiss()
+                    closeAndCommit()
                 }
                 .buttonStyle(YanPrimaryButtonStyle())
             }
@@ -432,7 +453,55 @@ struct SRSReviewView: View {
         isFlipped = false
         currentIndex += 1
         if currentIndex >= queue.count {
-            commitSessionIfNeeded()
+            Task { @MainActor in
+                await Task.yield()
+                commitSessionIfNeeded()
+            }
+        }
+    }
+
+    private func closeAndCommit() {
+        SpeechService.shared.stop()
+        AudioRecorderService.shared.stopAll()
+        dismiss()
+        scheduleDeferredCommit()
+    }
+
+    private func scheduleDeferredCommit() {
+        guard !pendingRatings.isEmpty || (!sessionRecorded && reviewedCount > 0) else {
+            return
+        }
+        let ratingsSnapshot = pendingRatings
+        pendingRatings.removeAll()
+        let shouldRecord = !sessionRecorded && reviewedCount > 0
+        if shouldRecord {
+            sessionRecorded = true
+        }
+        let total = reviewedCount
+        let correct = goodOrEasyCount
+        let title = targetStudySet?.title ?? "每日間隔複習"
+        let now = Date()
+        let duration = max(1, Int(now.timeIntervalSince(sessionStart)))
+        let ctx = modelContext
+
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(320))
+            for entry in ratingsSnapshot {
+                FSRSEngine.apply(rating: entry.rating, to: entry.card, now: now)
+            }
+            if shouldRecord {
+                ctx.insert(
+                    StudySession(
+                        setTitle: title,
+                        mode: .srs,
+                        totalCards: total,
+                        correctCards: correct,
+                        durationSeconds: duration
+                    )
+                )
+            }
+            try? ctx.save()
+            WidgetSnapshotStore.refreshSnapshot(context: ctx)
         }
     }
 
