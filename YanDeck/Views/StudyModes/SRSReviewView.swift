@@ -8,14 +8,16 @@ struct SRSReviewView: View {
     let targetStudySet: StudySet?
     let showDismissButton: Bool
 
-    @Query(sort: \Flashcard.nextReviewAt) private var allCards: [Flashcard]
-
+    @State private var fetchedAllCards: [Flashcard] = []
     @State private var queue: [Flashcard] = []
     @State private var dailySummary: DailyQueueResult?
     @State private var currentIndex = 0
     @State private var isFlipped = false
     @State private var reviewedCount = 0
     @State private var goodOrEasyCount = 0
+    @State private var workingStates: [UUID: FSRSState] = [:]
+    @State private var pendingRatings: [(card: Flashcard, rating: SRSRating)] = []
+    @State private var sessionRecorded = false
     @State private var smoothedMessage: String?
     @State private var sessionStart = Date()
 
@@ -31,12 +33,19 @@ struct SRSReviewView: View {
                     ContentUnavailableView(
                         "今日 FSRS 複習已完成！",
                         systemImage: "sparkles",
-                        description: Text("目前沒有到期的記憶卡片，新詞也已達今日上限。你可以回到「學習集」使用翻書模式自由瀏覽。")
+                        description: Text("目前沒有到期的記憶卡片，新詞也已達今日上限。你可以返回學習集或額外加練。")
                     )
-                    Button("重新檢查佇列") {
-                        loadDueQueue()
+                    if showDismissButton {
+                        Button("完成並返回") {
+                            commitSessionIfNeeded()
+                            dismiss()
+                        }
+                        .buttonStyle(YanPrimaryButtonStyle())
                     }
-                    .buttonStyle(YanSecondaryButtonStyle())
+                    Button("額外加練 10 張") {
+                        loadDueQueue(extraNewBonus: 10)
+                    }
+                    .buttonStyle(YanSecondaryButtonStyle(fillsWidth: true))
                 } else if currentIndex >= queue.count {
                     finishedView
                 } else {
@@ -70,13 +79,23 @@ struct SRSReviewView: View {
             .toolbar {
                 if showDismissButton {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("關閉") { dismiss() }
-                            .foregroundStyle(YanTheme.brandRose)
+                        Button("關閉") {
+                            SpeechService.shared.stop()
+                            AudioRecorderService.shared.stopAll()
+                            commitSessionIfNeeded()
+                            dismiss()
+                        }
+                        .foregroundStyle(YanTheme.brandRose)
                     }
                 }
             }
             .onAppear {
                 loadDueQueue()
+            }
+            .onDisappear {
+                SpeechService.shared.stop()
+                AudioRecorderService.shared.stopAll()
+                commitSessionIfNeeded()
             }
         }
     }
@@ -95,9 +114,10 @@ struct SRSReviewView: View {
             }
             Spacer()
             Button("一鍵攤提") {
-                let source = targetStudySet?.sortedCards ?? allCards
+                let source = targetStudySet?.sortedCards ?? fetchedAllCards
                 let moved = FSRSEngine.smoothOverdueBacklog(cards: source)
                 try? modelContext.save()
+                WidgetSnapshotStore.refreshSnapshot(context: modelContext)
                 YanHaptics.success()
                 smoothedMessage = "已平滑延後 \(moved) 張積欠卡片至未來 5 天。"
                 loadDueQueue()
@@ -165,10 +185,6 @@ struct SRSReviewView: View {
             withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
                 isFlipped.toggle()
             }
-        }
-        .onDisappear {
-            SpeechService.shared.stop()
-            AudioRecorderService.shared.stopAll()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -280,7 +296,7 @@ struct SRSReviewView: View {
     }
 
     private func srsButtonsBar(for card: Flashcard) -> some View {
-        let state = FSRSState(card: card)
+        let state = workingStates[card.id] ?? FSRSState(card: card)
         return HStack(spacing: 8) {
             ForEach(SRSRating.allCases) { rating in
                 Button {
@@ -328,19 +344,63 @@ struct SRSReviewView: View {
                 .foregroundStyle(YanTheme.ink)
             Text("本次共複習 \(reviewedCount) 張卡片")
                 .foregroundStyle(YanTheme.mutedInk)
-            Button("重新載入待複習") {
-                loadDueQueue()
+            if showDismissButton {
+                Button("完成並返回") {
+                    commitSessionIfNeeded()
+                    dismiss()
+                }
+                .buttonStyle(YanPrimaryButtonStyle())
             }
-            .buttonStyle(YanPrimaryButtonStyle())
+            Button("額外加練 10 張") {
+                loadDueQueue(extraNewBonus: 10)
+            }
+            .buttonStyle(YanSecondaryButtonStyle(fillsWidth: true))
         }
         .padding()
     }
 
-    private func loadDueQueue() {
-        let source = targetStudySet?.sortedCards ?? allCards
-        let result = FSRSEngine.buildDailyQueue(from: source)
+    private func loadDueQueue(extraNewBonus: Int = 0) {
+        commitSessionIfNeeded()
+
+        let source: [Flashcard]
+        if let targetStudySet {
+            source = targetStudySet.sortedCards
+            fetchedAllCards = source
+        } else {
+            let fetched = (try? modelContext.fetch(FetchDescriptor<Flashcard>(sortBy: [SortDescriptor(\Flashcard.nextReviewAt)]))) ?? []
+            fetchedAllCards = fetched
+            source = fetched
+        }
+
+        var result = FSRSEngine.buildDailyQueue(from: source)
+        var targetQueue = result.combinedQueue
+
+        if extraNewBonus > 0 && targetQueue.isEmpty {
+            let bonusNew = source
+                .filter { FSRSState(card: $0).isNewCard }
+                .sorted {
+                    if $0.sortOrder != $1.sortOrder { return $0.sortOrder < $1.sortOrder }
+                    return $0.createdAt < $1.createdAt
+                }
+                .prefix(extraNewBonus)
+            let bonusList = bonusNew.isEmpty
+                ? Array(source.sorted { $0.nextReviewAt < $1.nextReviewAt }.prefix(extraNewBonus))
+                : Array(bonusNew)
+            targetQueue = bonusList
+            result = DailyQueueResult(
+                dueReviews: [],
+                newCardsForToday: bonusList,
+                remainingNewPoolCount: max(0, source.count - bonusList.count),
+                overdueCount: 0,
+                dailyNewLimit: result.dailyNewLimit + extraNewBonus
+            )
+        }
+
         dailySummary = result
-        queue = result.combinedQueue
+        queue = targetQueue
+        workingStates = Dictionary(uniqueKeysWithValues: targetQueue.map { ($0.id, FSRSState(card: $0)) })
+        pendingRatings = []
+        sessionRecorded = false
         currentIndex = 0
         isFlipped = false
         reviewedCount = 0
@@ -350,12 +410,15 @@ struct SRSReviewView: View {
 
     private func submitRating(_ rating: SRSRating, for card: Flashcard) {
         YanHaptics.selection()
-        FSRSEngine.apply(rating: rating, to: card)
+        let currentState = workingStates[card.id] ?? FSRSState(card: card)
+        let preview = FSRSEngine.review(state: currentState, rating: rating, now: Date())
+        workingStates[card.id] = preview.state
+        pendingRatings.append((card: card, rating: rating))
+
         reviewedCount += 1
         if rating == .good || rating == .easy {
             goodOrEasyCount += 1
         }
-        try? modelContext.save()
 
         if rating == .again {
             queue.append(card)
@@ -364,7 +427,23 @@ struct SRSReviewView: View {
         isFlipped = false
         currentIndex += 1
         if currentIndex >= queue.count {
-            let duration = max(1, Int(Date().timeIntervalSince(sessionStart)))
+            commitSessionIfNeeded()
+        }
+    }
+
+    private func commitSessionIfNeeded() {
+        guard !pendingRatings.isEmpty || (!sessionRecorded && reviewedCount > 0) else {
+            return
+        }
+        let now = Date()
+        for entry in pendingRatings {
+            FSRSEngine.apply(rating: entry.rating, to: entry.card, now: now)
+        }
+        pendingRatings.removeAll()
+
+        if !sessionRecorded && reviewedCount > 0 {
+            sessionRecorded = true
+            let duration = max(1, Int(now.timeIntervalSince(sessionStart)))
             modelContext.insert(
                 StudySession(
                     setTitle: targetStudySet?.title ?? "每日間隔複習",
@@ -374,8 +453,8 @@ struct SRSReviewView: View {
                     durationSeconds: duration
                 )
             )
-            try? modelContext.save()
-            WidgetSnapshotStore.refreshSnapshot(context: modelContext)
         }
+        try? modelContext.save()
+        WidgetSnapshotStore.refreshSnapshot(context: modelContext)
     }
 }

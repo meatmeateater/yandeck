@@ -2,31 +2,14 @@ import SwiftUI
 import SwiftData
 
 struct GlobalSearchView: View {
-    @Query(sort: \StudySet.updatedAt, order: .reverse) private var studySets: [StudySet]
-    @Query(sort: \Flashcard.createdAt, order: .reverse) private var flashcards: [Flashcard]
+    @Environment(\.modelContext) private var modelContext
 
     @State private var queryText = ""
+    @State private var matchingSets: [StudySet] = []
+    @State private var matchingCards: [Flashcard] = []
 
     private var trimmedQuery: String {
         queryText.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private var matchingSets: [StudySet] {
-        guard !trimmedQuery.isEmpty else { return [] }
-        return studySets.filter { set in
-            set.title.localizedCaseInsensitiveContains(trimmedQuery) ||
-            set.summary.localizedCaseInsensitiveContains(trimmedQuery) ||
-            set.tags.contains(where: { $0.name.localizedCaseInsensitiveContains(trimmedQuery) })
-        }
-    }
-
-    private var matchingCards: [Flashcard] {
-        guard !trimmedQuery.isEmpty else { return [] }
-        return flashcards.filter { card in
-            card.term.localizedCaseInsensitiveContains(trimmedQuery) ||
-            card.definition.localizedCaseInsensitiveContains(trimmedQuery) ||
-            card.notes.localizedCaseInsensitiveContains(trimmedQuery)
-        }
     }
 
     var body: some View {
@@ -84,6 +67,30 @@ struct GlobalSearchView: View {
             .background(YanTheme.canvasGradient.ignoresSafeArea())
             .navigationTitle("搜尋")
             .searchable(text: $queryText, prompt: "搜尋單字、解釋、筆記或標籤")
+            .task(id: trimmedQuery) {
+                let q = trimmedQuery
+                guard !q.isEmpty else {
+                    matchingSets = []
+                    matchingCards = []
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(120))
+                guard !Task.isCancelled else { return }
+
+                let allSets = (try? modelContext.fetch(FetchDescriptor<StudySet>(sortBy: [SortDescriptor(\StudySet.updatedAt, order: .reverse)]))) ?? []
+                let allCards = (try? modelContext.fetch(FetchDescriptor<Flashcard>(sortBy: [SortDescriptor(\Flashcard.createdAt, order: .reverse)]))) ?? []
+
+                matchingSets = allSets.filter { set in
+                    set.title.localizedCaseInsensitiveContains(q) ||
+                    set.summary.localizedCaseInsensitiveContains(q) ||
+                    set.tags.contains(where: { $0.name.localizedCaseInsensitiveContains(q) })
+                }
+                matchingCards = allCards.filter { card in
+                    card.term.localizedCaseInsensitiveContains(q) ||
+                    card.definition.localizedCaseInsensitiveContains(q) ||
+                    card.notes.localizedCaseInsensitiveContains(q)
+                }
+            }
         }
     }
 

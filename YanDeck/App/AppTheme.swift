@@ -195,6 +195,15 @@ struct YanPagePillButtonStyle: ButtonStyle {
     }
 }
 
+struct YanOptionChoiceButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.985 : 1.0)
+            .opacity(configuration.isPressed ? 0.92 : 1.0)
+            .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
+    }
+}
+
 extension View {
     func yanPageBackground() -> some View {
         self
@@ -203,33 +212,33 @@ extension View {
     }
 }
 
-// MARK: - Apple HIG Tactile Haptics
+// MARK: - Apple HIG Tactile Haptics (reused generators for zero tap overhead)
 
 @MainActor
 enum YanHaptics {
+    private static let lightImpact = UIImpactFeedbackGenerator(style: .light)
+    private static let softImpact = UIImpactFeedbackGenerator(style: .soft)
+    private static let selectionGenerator = UISelectionFeedbackGenerator()
+    private static let notificationGenerator = UINotificationFeedbackGenerator()
+
     static func flip() {
-        let generator = UIImpactFeedbackGenerator(style: .light)
-        generator.impactOccurred()
+        lightImpact.impactOccurred()
     }
 
     static func pageTurn() {
-        let generator = UIImpactFeedbackGenerator(style: .soft)
-        generator.impactOccurred()
+        softImpact.impactOccurred()
     }
 
     static func selection() {
-        let generator = UISelectionFeedbackGenerator()
-        generator.selectionChanged()
+        selectionGenerator.selectionChanged()
     }
 
     static func success() {
-        let generator = UINotificationFeedbackGenerator()
-        generator.notificationOccurred(.success)
+        notificationGenerator.notificationOccurred(.success)
     }
 
     static func warning() {
-        let generator = UINotificationFeedbackGenerator()
-        generator.notificationOccurred(.warning)
+        notificationGenerator.notificationOccurred(.warning)
     }
 }
 

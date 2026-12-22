@@ -152,13 +152,48 @@ enum QuizEngine {
     ) -> [MultipleChoiceQuestion] {
         let valid = cards.filter { $0.hasFrontContent && $0.hasBackContent }
         guard valid.count >= 2 else { return [] }
+        return generateMultipleChoice(
+            targets: valid.shuffled(),
+            distractorPool: valid,
+            direction: direction
+        )
+    }
 
-        let optionCount = min(4, valid.count)
-        return valid.shuffled().map { target in
-            let distractors = valid
-                .filter { $0.id != target.id }
-                .shuffled()
-                .prefix(optionCount - 1)
+    static func generateMultipleChoice(
+        targets: [CardSnapshot],
+        distractorPool: [CardSnapshot],
+        direction: QuizDirection = .frontToBack
+    ) -> [MultipleChoiceQuestion] {
+        let validTargets = targets.filter { $0.hasFrontContent && $0.hasBackContent }
+        let validPool = distractorPool.filter { $0.hasFrontContent && $0.hasBackContent }
+        guard !validTargets.isEmpty, validPool.count >= 2 else { return [] }
+
+        let optionCount = min(4, validPool.count)
+        let poolCount = validPool.count
+
+        return validTargets.map { target in
+            var usedIDs: Set<UUID> = [target.id]
+            var distractors: [CardSnapshot] = []
+            distractors.reserveCapacity(optionCount - 1)
+
+            // Fast random index sampling: O(optionCount) instead of O(poolCount) shuffle per target
+            var attempts = 0
+            while distractors.count < optionCount - 1 && attempts < 24 {
+                attempts += 1
+                let idx = Int.random(in: 0..<poolCount)
+                let candidate = validPool[idx]
+                if usedIDs.insert(candidate.id).inserted {
+                    distractors.append(candidate)
+                }
+            }
+
+            if distractors.count < optionCount - 1 {
+                for candidate in validPool where distractors.count < optionCount - 1 {
+                    if usedIDs.insert(candidate.id).inserted {
+                        distractors.append(candidate)
+                    }
+                }
+            }
 
             let pool = ([target] + distractors).shuffled()
             let options = pool.map { item in

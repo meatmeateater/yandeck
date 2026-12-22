@@ -7,9 +7,9 @@ struct SmartCoachSessionView: View {
 
     let targetStudySet: StudySet?
     let showDismissButton: Bool
+    let selectedTab: Binding<Int>?
 
-    @Query(sort: \Flashcard.nextReviewAt) private var allCards: [Flashcard]
-
+    @State private var fetchedAllCards: [Flashcard] = []
     @State private var tasks: [CoachTask] = []
     @State private var dailySummary: DailyQueueResult?
     @State private var currentIndex = 0
@@ -20,6 +20,8 @@ struct SmartCoachSessionView: View {
     @State private var revealAudioWordPeek = false
     @State private var correctCount = 0
     @State private var completedCount = 0
+    @State private var pendingRatings: [(card: Flashcard, rating: SRSRating)] = []
+    @State private var sessionRecorded = false
     @State private var smoothedMessage: String?
     @State private var showClassicFSRS = false
     @State private var sessionStart = Date()
@@ -43,9 +45,14 @@ struct SmartCoachSessionView: View {
         let stageBadge: String
     }
 
-    init(targetStudySet: StudySet? = nil, showDismissButton: Bool = false) {
+    init(
+        targetStudySet: StudySet? = nil,
+        showDismissButton: Bool = false,
+        selectedTab: Binding<Int>? = nil
+    ) {
         self.targetStudySet = targetStudySet
         self.showDismissButton = showDismissButton
+        self.selectedTab = selectedTab
     }
 
     var body: some View {
@@ -77,6 +84,7 @@ struct SmartCoachSessionView: View {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("關閉") {
                             speechService.stop()
+                            commitSessionIfNeeded()
                             dismiss()
                         }
                         .foregroundStyle(YanTheme.brandRose)
@@ -101,6 +109,7 @@ struct SmartCoachSessionView: View {
             }
             .onDisappear {
                 speechService.stop()
+                commitSessionIfNeeded()
             }
         }
     }
@@ -119,9 +128,10 @@ struct SmartCoachSessionView: View {
             }
             Spacer()
             Button("一鍵攤提") {
-                let source = targetStudySet?.sortedCards ?? allCards
+                let source = targetStudySet?.sortedCards ?? fetchedAllCards
                 let moved = FSRSEngine.smoothOverdueBacklog(cards: source)
                 try? modelContext.save()
+                WidgetSnapshotStore.refreshSnapshot(context: modelContext)
                 YanHaptics.success()
                 smoothedMessage = "已平滑延後 \(moved) 張積欠卡片至未來 5 天。"
                 loadCoachQueue()
@@ -323,59 +333,10 @@ struct SmartCoachSessionView: View {
                 }
             }
 
-            ScrollView {
-                VStack(spacing: 8) {
-                    ForEach(question.options) { option in
-                        let isAnswered = selectedOptionID != nil
-                        let isSelected = selectedOptionID == option.id
-                        let isCorrect = option.id == question.correctOptionID
-
-                        Button {
-                            guard selectedOptionID == nil else { return }
-                            selectedOptionID = option.id
-                            FSRSEngine.applyQuizOutcome(isCorrect: isCorrect, to: card)
-                            try? modelContext.save()
-                            if isCorrect {
-                                YanHaptics.success()
-                                correctCount += 1
-                            } else {
-                                YanHaptics.warning()
-                            }
-                        } label: {
-                            HStack(spacing: 10) {
-                                Text(option.text.isEmpty ? "（圖片選項）" : option.text)
-                                    .font(.subheadline.weight(.medium))
-                                    .foregroundStyle(YanTheme.ink)
-                                    .multilineTextAlignment(.leading)
-                                Spacer()
-                                if isAnswered && isCorrect {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundStyle(YanTheme.berrySuccess)
-                                } else if isAnswered && isSelected && !isCorrect {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .foregroundStyle(YanTheme.coralAlert)
-                                }
-                            }
-                            .padding(14)
-                            .frame(maxWidth: .infinity)
-                            .background(
-                                !isAnswered ? YanTheme.cardSurface :
-                                isCorrect ? YanTheme.berrySuccess.opacity(0.16) :
-                                isSelected ? YanTheme.coralAlert.opacity(0.16) : YanTheme.cardSurface
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 14)
-                                    .stroke(
-                                        !isAnswered ? YanTheme.border :
-                                        isCorrect ? YanTheme.berrySuccess :
-                                        isSelected ? YanTheme.coralAlert : YanTheme.border,
-                                        lineWidth: 1.5
-                                    )
-                            )
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
-                        }
-                        .buttonStyle(.plain)
-                    }
+            ViewThatFits(in: .vertical) {
+                choiceOptionsStack(card: card, question: question)
+                ScrollView {
+                    choiceOptionsStack(card: card, question: question)
                 }
             }
 
@@ -384,6 +345,65 @@ struct SmartCoachSessionView: View {
                     advanceTask()
                 }
                 .buttonStyle(YanPrimaryButtonStyle())
+            }
+        }
+    }
+
+    private func choiceOptionsStack(card: Flashcard, question: MultipleChoiceQuestion) -> some View {
+        VStack(spacing: 8) {
+            ForEach(question.options) { option in
+                let isAnswered = selectedOptionID != nil
+                let isSelected = selectedOptionID == option.id
+                let isCorrect = option.id == question.correctOptionID
+
+                Button {
+                    guard selectedOptionID == nil else { return }
+                    withAnimation(.snappy(duration: 0.16)) {
+                        selectedOptionID = option.id
+                    }
+                    pendingRatings.append((card: card, rating: isCorrect ? .good : .again))
+                    if isCorrect {
+                        YanHaptics.success()
+                        correctCount += 1
+                    } else {
+                        YanHaptics.warning()
+                    }
+                } label: {
+                    HStack(spacing: 10) {
+                        Text(option.text.isEmpty ? "（圖片選項）" : option.text)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(YanTheme.ink)
+                            .multilineTextAlignment(.leading)
+                        Spacer()
+                        if isAnswered && isCorrect {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(YanTheme.berrySuccess)
+                                .transition(.scale.combined(with: .opacity))
+                        } else if isAnswered && isSelected && !isCorrect {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(YanTheme.coralAlert)
+                                .transition(.scale.combined(with: .opacity))
+                        }
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity)
+                    .background(
+                        !isAnswered ? YanTheme.cardSurface :
+                        isCorrect ? YanTheme.berrySuccess.opacity(0.16) :
+                        isSelected ? YanTheme.coralAlert.opacity(0.16) : YanTheme.cardSurface
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14)
+                            .stroke(
+                                !isAnswered ? YanTheme.border :
+                                isCorrect ? YanTheme.berrySuccess :
+                                isSelected ? YanTheme.coralAlert : YanTheme.border,
+                                lineWidth: 1.5
+                            )
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(YanOptionChoiceButtonStyle())
             }
         }
     }
@@ -448,9 +468,10 @@ struct SmartCoachSessionView: View {
 
                     Button("送出檢查") {
                         let ok = QuizEngine.evaluateWrittenAnswer(userAnswer: writtenInput, expectedTerm: expected)
-                        writtenOutcome = ok
-                        FSRSEngine.applyQuizOutcome(isCorrect: ok, to: card)
-                        try? modelContext.save()
+                        withAnimation(.snappy(duration: 0.16)) {
+                            writtenOutcome = ok
+                        }
+                        pendingRatings.append((card: card, rating: ok ? .good : .again))
                         if ok {
                             YanHaptics.success()
                             correctCount += 1
@@ -520,11 +541,10 @@ struct SmartCoachSessionView: View {
             ForEach(SRSRating.allCases) { rating in
                 Button {
                     YanHaptics.selection()
-                    FSRSEngine.apply(rating: rating, to: card)
+                    pendingRatings.append((card: card, rating: rating))
                     if rating == .good || rating == .easy {
                         correctCount += 1
                     }
-                    try? modelContext.save()
                     advanceTask()
                 } label: {
                     VStack(spacing: 3) {
@@ -561,12 +581,26 @@ struct SmartCoachSessionView: View {
             ContentUnavailableView(
                 "今日 5 分鐘智慧練習已達標！",
                 systemImage: "sparkles",
-                description: Text("FSRS 今日到期卡與新詞限額皆已完成，讓大腦休息鞏固長期記憶。若想隨意瀏覽，可使用學習集中的「翻書模式」。")
+                description: Text("FSRS 今日到期卡與新詞限額皆已完成，讓大腦休息鞏固長期記憶。若想繼續練習，可額外加練新詞或返回學習集。")
             )
-            Button("重新檢查佇列") {
-                loadCoachQueue()
+            if showDismissButton {
+                Button("完成並返回學習集") {
+                    commitSessionIfNeeded()
+                    dismiss()
+                }
+                .buttonStyle(YanPrimaryButtonStyle())
+            } else if let selectedTab {
+                Button("返回學習集首頁") {
+                    commitSessionIfNeeded()
+                    selectedTab.wrappedValue = 0
+                }
+                .buttonStyle(YanPrimaryButtonStyle())
             }
-            .buttonStyle(YanSecondaryButtonStyle())
+
+            Button("額外加練 10 張新詞") {
+                loadCoachQueue(extraNewBonus: 10)
+            }
+            .buttonStyle(YanSecondaryButtonStyle(fillsWidth: true))
         }
     }
 
@@ -581,23 +615,75 @@ struct SmartCoachSessionView: View {
             Text("完成 \(completedCount) 題主動提取 · 答對 \(correctCount) 題")
                 .font(.subheadline)
                 .foregroundStyle(YanTheme.mutedInk)
-            Button("再檢查下一輪到期卡片") {
-                loadCoachQueue()
+            if showDismissButton {
+                Button("完成並返回學習集") {
+                    commitSessionIfNeeded()
+                    dismiss()
+                }
+                .buttonStyle(YanPrimaryButtonStyle())
+            } else if let selectedTab {
+                Button("返回學習集首頁") {
+                    commitSessionIfNeeded()
+                    selectedTab.wrappedValue = 0
+                }
+                .buttonStyle(YanPrimaryButtonStyle())
             }
-            .buttonStyle(YanPrimaryButtonStyle())
+
+            Button("額外加練 10 張") {
+                loadCoachQueue(extraNewBonus: 10)
+            }
+            .buttonStyle(YanSecondaryButtonStyle(fillsWidth: true))
         }
         .padding()
     }
 
-    private func loadCoachQueue() {
-        let source = targetStudySet?.sortedCards ?? allCards
-        let result = FSRSEngine.buildDailyQueue(from: source)
+    private func loadCoachQueue(extraNewBonus: Int = 0) {
+        commitSessionIfNeeded()
+
+        let source: [Flashcard]
+        if let targetStudySet {
+            source = targetStudySet.sortedCards
+            fetchedAllCards = source
+        } else {
+            let fetched = (try? modelContext.fetch(FetchDescriptor<Flashcard>(sortBy: [SortDescriptor(\Flashcard.nextReviewAt)]))) ?? []
+            fetchedAllCards = fetched
+            source = fetched
+        }
+
+        var result = FSRSEngine.buildDailyQueue(from: source)
+        var queueCards = result.combinedQueue
+
+        if extraNewBonus > 0 && queueCards.isEmpty {
+            let bonusNew = source
+                .filter { FSRSState(card: $0).isNewCard }
+                .sorted {
+                    if $0.sortOrder != $1.sortOrder { return $0.sortOrder < $1.sortOrder }
+                    return $0.createdAt < $1.createdAt
+                }
+                .prefix(extraNewBonus)
+            let bonusList = bonusNew.isEmpty
+                ? Array(source.sorted { $0.nextReviewAt < $1.nextReviewAt }.prefix(extraNewBonus))
+                : Array(bonusNew)
+            queueCards = bonusList
+            result = DailyQueueResult(
+                dueReviews: [],
+                newCardsForToday: bonusList,
+                remainingNewPoolCount: max(0, source.count - bonusList.count),
+                overdueCount: 0,
+                dailyNewLimit: result.dailyNewLimit + extraNewBonus
+            )
+        }
+
         dailySummary = result
 
-        let queueCards = result.combinedQueue
+        let queueSnapshots = queueCards.map(CardSnapshot.init)
         let poolSnapshots = source.map(CardSnapshot.init)
         let mcLookup = Dictionary(
-            uniqueKeysWithValues: QuizEngine.generateMultipleChoice(cards: poolSnapshots, direction: .frontToBack).map { ($0.cardID, $0) }
+            uniqueKeysWithValues: QuizEngine.generateMultipleChoice(
+                targets: queueSnapshots,
+                distractorPool: poolSnapshots,
+                direction: .frontToBack
+            ).map { ($0.cardID, $0) }
         )
 
         tasks = queueCards.map { card in
@@ -607,13 +693,14 @@ struct SmartCoachSessionView: View {
         resetPerTaskState()
         correctCount = 0
         completedCount = 0
+        pendingRatings = []
+        sessionRecorded = false
         sessionStart = Date()
     }
 
     private func buildTask(for card: Flashcard, mcLookup: [UUID: MultipleChoiceQuestion]) -> CoachTask {
         let state = FSRSState(card: card)
         let mcQuestion = mcLookup[card.id]
-        let cloze = ClozeSentenceEngine.makeCloze(term: card.term, sentence: card.notes)
 
         if !card.occlusions.isEmpty, card.frontImageFile != nil, let rect = card.occlusions.randomElement() {
             return CoachTask(card: card, style: .occlusionGuessOne(rect), stageBadge: "解剖遮罩指認")
@@ -626,9 +713,11 @@ struct SmartCoachSessionView: View {
             return CoachTask(card: card, style: .recallFlip, stageBadge: "新詞初見")
         }
 
+        let cloze = ClozeSentenceEngine.makeCloze(term: card.term, sentence: card.notes)
+
         if state.stability < 7.0 {
             if let cloze, let mcQuestion {
-                let clozeMC = replaceChoiceOptionsWithClozeAnswerIfNeeded(cloze: cloze, baseMC: mcQuestion, allCards: allCards)
+                let clozeMC = replaceChoiceOptionsWithClozeAnswerIfNeeded(cloze: cloze, baseMC: mcQuestion, allCards: fetchedAllCards)
                 return CoachTask(card: card, style: .clozeChoice(cloze, clozeMC), stageBadge: "語境填空強化")
             }
             if let mcQuestion, !card.term.isEmpty {
@@ -677,7 +766,24 @@ struct SmartCoachSessionView: View {
         resetPerTaskState()
 
         if currentIndex >= tasks.count && completedCount > 0 {
-            let duration = max(1, Int(Date().timeIntervalSince(sessionStart)))
+            commitSessionIfNeeded(recordSession: true)
+            YanHaptics.success()
+        }
+    }
+
+    private func commitSessionIfNeeded(recordSession: Bool = true) {
+        guard !pendingRatings.isEmpty || (recordSession && !sessionRecorded && completedCount > 0) else {
+            return
+        }
+        let now = Date()
+        for entry in pendingRatings {
+            FSRSEngine.apply(rating: entry.rating, to: entry.card, now: now)
+        }
+        pendingRatings.removeAll()
+
+        if recordSession && !sessionRecorded && completedCount > 0 {
+            sessionRecorded = true
+            let duration = max(1, Int(now.timeIntervalSince(sessionStart)))
             modelContext.insert(
                 StudySession(
                     setTitle: targetStudySet?.title ?? "每日智慧練習",
@@ -687,10 +793,9 @@ struct SmartCoachSessionView: View {
                     durationSeconds: duration
                 )
             )
-            try? modelContext.save()
-            WidgetSnapshotStore.refreshSnapshot(context: modelContext)
-            YanHaptics.success()
         }
+        try? modelContext.save()
+        WidgetSnapshotStore.refreshSnapshot(context: modelContext)
     }
 
     private func resetPerTaskState() {

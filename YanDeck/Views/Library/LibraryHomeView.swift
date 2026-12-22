@@ -313,11 +313,10 @@ struct LibraryHomeView: View {
     }
 
     private func studySetRow(_ set: StudySet) -> some View {
-        let coverFile = set.sortedCards.compactMap { $0.frontImageFile ?? $0.backImageFile }.first
-        let photoCardCount = set.cards.filter(\.hasAnyImage).count
+        let stats = set.metrics
 
         return HStack(alignment: .top, spacing: 12) {
-            if let coverFile, let thumb = MediaStore.shared.loadThumbnail(fileName: coverFile) {
+            if let coverFile = stats.coverFile, let thumb = MediaStore.shared.loadThumbnail(fileName: coverFile) {
                 Image(uiImage: thumb)
                     .resizable()
                     .scaledToFill()
@@ -341,7 +340,7 @@ struct LibraryHomeView: View {
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
-                    Text("\(set.cards.count) 卡")
+                    Text("\(stats.total) 卡")
                         .font(.caption2.weight(.bold).monospacedDigit())
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
@@ -370,11 +369,11 @@ struct LibraryHomeView: View {
                         .foregroundStyle(Color(hex: folder.colorHex))
                     }
 
-                    if photoCardCount > 0 {
+                    if stats.photoCount > 0 {
                         HStack(spacing: 2) {
                             Image(systemName: "photo")
                                 .font(.caption2)
-                            Text("\(photoCardCount)")
+                            Text("\(stats.photoCount)")
                                 .font(.caption2.monospacedDigit())
                         }
                         .foregroundStyle(YanTheme.mutedInk)
@@ -383,19 +382,19 @@ struct LibraryHomeView: View {
 
                     Spacer(minLength: 6)
 
-                    if !set.cards.isEmpty {
-                        Text("已練 \(set.practicedCount)/\(set.cards.count)")
+                    if stats.total > 0 {
+                        Text("已練 \(stats.practiced)/\(stats.total)")
                             .font(.caption2.weight(.medium).monospacedDigit())
-                            .foregroundStyle(set.practicedCount > 0 ? YanTheme.ink : YanTheme.mutedInk)
+                            .foregroundStyle(stats.practiced > 0 ? YanTheme.ink : YanTheme.mutedInk)
                             .fixedSize()
                     }
                 }
 
-                if !set.cards.isEmpty {
+                if stats.total > 0 {
                     YanPracticeProgressBar(
-                        mastered: set.masteredCount,
-                        learning: set.learningCount,
-                        total: set.cards.count,
+                        mastered: stats.mastered,
+                        learning: stats.learning,
+                        total: stats.total,
                         height: 6
                     )
                 }

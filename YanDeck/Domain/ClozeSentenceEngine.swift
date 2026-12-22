@@ -26,16 +26,15 @@ enum ClozeSentenceEngine {
         let cleanSentence = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanTerm.isEmpty, cleanSentence.count > cleanTerm.count + 4 else { return nil }
 
-        // 1. Direct case-insensitive exact phrase/word boundary match first
+        // 1. Direct case-insensitive exact phrase/word boundary match first (no NLTagger needed)
         if let directRange = findWordMatchRange(for: cleanTerm, in: cleanSentence) {
             let matchedWord = String(cleanSentence[directRange])
             let masked = cleanSentence.replacingCharacters(in: directRange, with: "______")
-            let pos = detectPOS(for: matchedWord, in: cleanSentence)
             return ClozePrompt(
                 maskedSentence: masked,
                 answerInSentence: matchedWord,
                 baseTerm: cleanTerm,
-                posHint: pos
+                posHint: ""
             )
         }
 

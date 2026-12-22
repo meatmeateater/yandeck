@@ -1,6 +1,65 @@
 import Foundation
 import SwiftData
 
+struct StudySetMetrics: Equatable {
+    let total: Int
+    let practiced: Int
+    let unpracticed: Int
+    let learning: Int
+    let mastered: Int
+    let starred: Int
+    let photoCount: Int
+    let coverFile: String?
+}
+
+extension StudySet {
+    var metrics: StudySetMetrics {
+        var practiced = 0
+        var learning = 0
+        var mastered = 0
+        var starred = 0
+        var photoCount = 0
+        var coverFile: String?
+        var coverSortOrder = Int.max
+        var coverCreatedAt = Date.distantFuture
+
+        for card in cards {
+            let isPracticed = card.hasBeenPracticed
+            if isPracticed {
+                practiced += 1
+            }
+            if card.mastery == .mastered {
+                mastered += 1
+            } else if isPracticed {
+                learning += 1
+            }
+            if card.isStarred {
+                starred += 1
+            }
+            if let file = card.frontImageFile ?? card.backImageFile {
+                photoCount += 1
+                if card.sortOrder < coverSortOrder || (card.sortOrder == coverSortOrder && card.createdAt < coverCreatedAt) {
+                    coverSortOrder = card.sortOrder
+                    coverCreatedAt = card.createdAt
+                    coverFile = file
+                }
+            }
+        }
+
+        let total = cards.count
+        return StudySetMetrics(
+            total: total,
+            practiced: practiced,
+            unpracticed: max(0, total - practiced),
+            learning: learning,
+            mastered: mastered,
+            starred: starred,
+            photoCount: photoCount,
+            coverFile: coverFile
+        )
+    }
+}
+
 @Model
 final class StudySet {
     var id: UUID

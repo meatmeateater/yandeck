@@ -2,12 +2,9 @@ import SwiftUI
 import SwiftData
 
 struct RootTabView: View {
-    @Query private var flashcards: [Flashcard]
+    @Environment(\.modelContext) private var modelContext
     @State private var selectedTab = 0
-
-    private var dueCount: Int {
-        FSRSEngine.buildDailyQueue(from: flashcards).combinedQueue.count
-    }
+    @State private var dueCount = 0
 
     var body: some View {
         TabView(selection: $selectedTab) {
@@ -17,7 +14,7 @@ struct RootTabView: View {
                 }
                 .tag(0)
 
-            SmartCoachSessionView()
+            SmartCoachSessionView(selectedTab: $selectedTab)
                 .tabItem {
                     Label("今日複習", systemImage: "clock.arrow.circlepath")
                 }
@@ -37,10 +34,27 @@ struct RootTabView: View {
                 .tag(3)
         }
         .tint(YanTheme.brandRose)
+        .onAppear {
+            refreshDueBadge()
+        }
+        .onChange(of: selectedTab) { _, _ in
+            refreshDueBadge()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .yanDeckDataDidChange)) { _ in
+            refreshDueBadge()
+        }
         .onOpenURL { url in
             if url.scheme == "yandeck" {
                 selectedTab = 1
             }
+        }
+    }
+
+    private func refreshDueBadge() {
+        let cards = (try? modelContext.fetch(FetchDescriptor<Flashcard>())) ?? []
+        let updated = FSRSEngine.buildDailyQueue(from: cards).combinedQueue.count
+        if updated != dueCount {
+            dueCount = updated
         }
     }
 }

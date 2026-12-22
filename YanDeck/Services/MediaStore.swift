@@ -25,6 +25,16 @@ final class MediaStore {
     let audioDirectory: URL
 
     private let fileManager: FileManager
+    private let imageCache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 40
+        return cache
+    }()
+    private let thumbCache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 120
+        return cache
+    }()
 
     init(baseDirectory: URL? = nil, fileManager: FileManager = .default) {
         self.fileManager = fileManager
@@ -57,6 +67,9 @@ final class MediaStore {
         if let thumbData = thumbImage.jpegData(compressionQuality: 0.75) {
             try thumbData.write(to: thumbURL(for: fileName), options: .atomic)
         }
+        let key = fileName as NSString
+        imageCache.setObject(fullImage, forKey: key)
+        thumbCache.setObject(thumbImage, forKey: key)
         return fileName
     }
 
@@ -95,15 +108,32 @@ final class MediaStore {
 
     func loadImage(fileName: String?) -> UIImage? {
         guard let fileName, !fileName.isEmpty else { return nil }
-        return UIImage(contentsOfFile: imageURL(for: fileName).path)
+        let key = fileName as NSString
+        if let cached = imageCache.object(forKey: key) {
+            return cached
+        }
+        guard let image = UIImage(contentsOfFile: imageURL(for: fileName).path) else {
+            return nil
+        }
+        imageCache.setObject(image, forKey: key)
+        return image
     }
 
     func loadThumbnail(fileName: String?) -> UIImage? {
         guard let fileName, !fileName.isEmpty else { return nil }
+        let key = fileName as NSString
+        if let cached = thumbCache.object(forKey: key) {
+            return cached
+        }
         if let thumb = UIImage(contentsOfFile: thumbURL(for: fileName).path) {
+            thumbCache.setObject(thumb, forKey: key)
             return thumb
         }
-        return loadImage(fileName: fileName)
+        if let full = loadImage(fileName: fileName) {
+            thumbCache.setObject(full, forKey: key)
+            return full
+        }
+        return nil
     }
 
     func readMediaData(fileName: String?) -> Data? {
@@ -121,6 +151,9 @@ final class MediaStore {
 
     func deleteMedia(fileName: String?) {
         guard let fileName, !fileName.isEmpty else { return }
+        let key = fileName as NSString
+        imageCache.removeObject(forKey: key)
+        thumbCache.removeObject(forKey: key)
         for url in [imageURL(for: fileName), thumbURL(for: fileName), audioURL(for: fileName)] {
             if fileManager.fileExists(atPath: url.path) {
                 try? fileManager.removeItem(at: url)
@@ -139,6 +172,9 @@ final class MediaStore {
                 let name = fileURL.lastPathComponent
                 if !referencedFiles.contains(name) {
                     if (try? fileManager.removeItem(at: fileURL)) != nil {
+                        let key = name as NSString
+                        imageCache.removeObject(forKey: key)
+                        thumbCache.removeObject(forKey: key)
                         removedCount += 1
                     }
                 }

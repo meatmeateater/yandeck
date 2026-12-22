@@ -38,7 +38,7 @@ struct StudySetDetailView: View {
     @Bindable var studySet: StudySet
 
     @State private var selectedFilter: CardPracticeFilter = .all
-    @State private var isReordering = false
+    @State private var editMode: EditMode = .inactive
     @State private var showSetEditor = false
     @State private var showNewCardSheet = false
     @State private var showSmartGenerator = false
@@ -68,13 +68,21 @@ struct StudySetDetailView: View {
         }
     }
 
+    private var isReordering: Bool {
+        editMode == .active
+    }
+
+    private var stats: StudySetMetrics {
+        studySet.metrics
+    }
+
     private func count(for filter: CardPracticeFilter) -> Int {
         switch filter {
-        case .all: return studySet.cards.count
-        case .unpracticed: return studySet.unpracticedCount
-        case .learning: return studySet.learningCount
-        case .mastered: return studySet.masteredCount
-        case .starred: return studySet.starredCards.count
+        case .all: return stats.total
+        case .unpracticed: return stats.unpracticed
+        case .learning: return stats.learning
+        case .mastered: return stats.mastered
+        case .starred: return stats.starred
         }
     }
 
@@ -94,7 +102,7 @@ struct StudySetDetailView: View {
             cardsSection
         }
         .yanPageBackground()
-        .environment(\.editMode, .constant(isReordering ? .active : .inactive))
+        .environment(\.editMode, $editMode)
         .navigationTitle(studySet.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -133,7 +141,7 @@ struct StudySetDetailView: View {
                     }
                     if selectedFilter == .all && studySet.cards.count > 1 {
                         Button {
-                            withAnimation { isReordering.toggle() }
+                            withAnimation { editMode = isReordering ? .inactive : .active }
                         } label: {
                             Label(isReordering ? "完成卡片排序" : "調整卡片順序", systemImage: "arrow.up.arrow.down")
                         }
@@ -268,17 +276,18 @@ struct StudySetDetailView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 10) {
+                    let currentStats = stats
                     YanPracticeProgressBar(
-                        mastered: studySet.masteredCount,
-                        learning: studySet.learningCount,
-                        total: studySet.cards.count,
+                        mastered: currentStats.mastered,
+                        learning: currentStats.learning,
+                        total: currentStats.total,
                         height: 8
                     )
 
                     HStack(spacing: 8) {
-                        statusStatCell(filter: .unpracticed, count: studySet.unpracticedCount)
-                        statusStatCell(filter: .learning, count: studySet.learningCount)
-                        statusStatCell(filter: .mastered, count: studySet.masteredCount)
+                        statusStatCell(filter: .unpracticed, count: currentStats.unpracticed)
+                        statusStatCell(filter: .learning, count: currentStats.learning)
+                        statusStatCell(filter: .mastered, count: currentStats.mastered)
                     }
                 }
 
@@ -560,7 +569,7 @@ struct StudySetDetailView: View {
                 Spacer()
                 if isReordering {
                     Button("完成排序") {
-                        withAnimation { isReordering = false }
+                        withAnimation { editMode = .inactive }
                     }
                     .font(.caption.weight(.semibold))
                 } else {

@@ -15,6 +15,7 @@ struct WriteModeView: View {
     @State private var submittedResult: Bool?
     @State private var correctCount = 0
     @State private var skippedImageOnlyCount = 0
+    @State private var pendingOutcomes: [(card: Flashcard, isCorrect: Bool)] = []
     @State private var isFinished = false
     @State private var sessionStart = Date()
     @FocusState private var isInputFocused: Bool
@@ -48,6 +49,7 @@ struct WriteModeView: View {
                 }
             }
             .onAppear { startRound() }
+            .onDisappear { flushPendingOutcomes(recordSession: false) }
         }
     }
 
@@ -181,10 +183,14 @@ struct WriteModeView: View {
             Text("答對 \(correctCount) / \(writableCards.count) 題")
                 .font(.title3)
                 .foregroundStyle(YanTheme.mutedInk)
+            Button("完成並返回") {
+                dismiss()
+            }
+            .buttonStyle(YanPrimaryButtonStyle())
             Button("再練一次") {
                 startRound()
             }
-            .buttonStyle(YanPrimaryButtonStyle())
+            .buttonStyle(YanSecondaryButtonStyle(fillsWidth: true))
         }
         .padding()
     }
@@ -199,6 +205,7 @@ struct WriteModeView: View {
         showHint = false
         submittedResult = nil
         correctCount = 0
+        pendingOutcomes = []
         isFinished = false
         sessionStart = Date()
         isInputFocused = true
@@ -212,10 +219,11 @@ struct WriteModeView: View {
     private func checkAnswer() {
         let snapshot = writableCards[currentIndex]
         let ok = QuizEngine.evaluateWrittenAnswer(userAnswer: userInput, expectedTerm: snapshot.trimmedTerm)
-        submittedResult = ok
+        withAnimation(.snappy(duration: 0.16)) {
+            submittedResult = ok
+        }
         if let card = cards.first(where: { $0.id == snapshot.id }) {
-            FSRSEngine.applyQuizOutcome(isCorrect: ok, to: card)
-            try? modelContext.save()
+            pendingOutcomes.append((card: card, isCorrect: ok))
         }
         if ok {
             YanHaptics.success()
@@ -233,7 +241,20 @@ struct WriteModeView: View {
             submittedResult = nil
             isInputFocused = true
         } else {
-            let duration = max(1, Int(Date().timeIntervalSince(sessionStart)))
+            flushPendingOutcomes(recordSession: true)
+            isFinished = true
+        }
+    }
+
+    private func flushPendingOutcomes(recordSession: Bool) {
+        guard !pendingOutcomes.isEmpty || recordSession else { return }
+        let now = Date()
+        for entry in pendingOutcomes {
+            FSRSEngine.applyQuizOutcome(isCorrect: entry.isCorrect, to: entry.card, now: now)
+        }
+        pendingOutcomes.removeAll()
+        if recordSession && !writableCards.isEmpty {
+            let duration = max(1, Int(now.timeIntervalSince(sessionStart)))
             modelContext.insert(
                 StudySession(
                     setTitle: studySet.title,
@@ -243,9 +264,8 @@ struct WriteModeView: View {
                     durationSeconds: duration
                 )
             )
-            try? modelContext.save()
-            WidgetSnapshotStore.refreshSnapshot(context: modelContext)
-            isFinished = true
         }
+        try? modelContext.save()
+        WidgetSnapshotStore.refreshSnapshot(context: modelContext)
     }
 }

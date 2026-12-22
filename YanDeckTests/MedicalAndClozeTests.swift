@@ -150,5 +150,43 @@ final class MedicalAndClozeTests: XCTestCase {
         XCTAssertEqual(set.learningCount, 1)
         XCTAssertEqual(set.masteredCount, 1)
         XCTAssertEqual(set.practicedCount, 2)
+
+        let metrics = set.metrics
+        XCTAssertEqual(metrics.total, 3)
+        XCTAssertEqual(metrics.unpracticed, 1)
+        XCTAssertEqual(metrics.learning, 1)
+        XCTAssertEqual(metrics.mastered, 1)
+        XCTAssertEqual(metrics.practiced, 2)
+    }
+
+    func testFastMultipleChoiceAndMediaCacheEviction() throws {
+        let pool = (0..<300).map { idx in
+            CardSnapshot(term: "term\(idx)", definition: "def\(idx)")
+        }
+        let targets = Array(pool.prefix(15))
+        let start = CFAbsoluteTimeGetCurrent()
+        let questions = QuizEngine.generateMultipleChoice(targets: targets, distractorPool: pool)
+        let elapsedMs = (CFAbsoluteTimeGetCurrent() - start) * 1000.0
+
+        XCTAssertEqual(questions.count, 15)
+        for q in questions {
+            XCTAssertEqual(q.options.count, 4)
+            XCTAssertEqual(Set(q.options.map(\.id)).count, 4)
+            XCTAssertTrue(q.options.contains(where: { $0.id == q.correctOptionID }))
+        }
+        XCTAssertLessThan(elapsedMs, 100.0)
+
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 60, height: 60))
+        let img = renderer.image { ctx in
+            UIColor.systemPink.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 60, height: 60))
+        }
+        let file = try store.saveImage(img)
+        XCTAssertNotNil(store.loadImage(fileName: file))
+        XCTAssertNotNil(store.loadThumbnail(fileName: file))
+
+        store.deleteMedia(fileName: file)
+        XCTAssertNil(store.loadImage(fileName: file))
+        XCTAssertNil(store.loadThumbnail(fileName: file))
     }
 }

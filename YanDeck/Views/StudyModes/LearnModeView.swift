@@ -14,6 +14,7 @@ struct LearnModeView: View {
     @State private var selectedOptionID: UUID?
     @State private var correctCount = 0
     @State private var wrongCardIDs: Set<UUID> = []
+    @State private var pendingOutcomes: [(card: Flashcard, isCorrect: Bool)] = []
     @State private var isFinished = false
     @State private var sessionStart = Date()
 
@@ -60,6 +61,7 @@ struct LearnModeView: View {
                 }
             }
             .onAppear { startRound(with: cards) }
+            .onDisappear { flushPendingOutcomes(recordSession: false) }
             .onChange(of: direction) { _, _ in
                 startRound(with: cards)
             }
@@ -119,10 +121,17 @@ struct LearnModeView: View {
 
     private var optionsListView: some View {
         let q = questions[currentIndex]
-        return ScrollView {
+        return ViewThatFits(in: .vertical) {
             VStack(spacing: 10) {
                 ForEach(q.options) { option in
                     optionButton(option, question: q)
+                }
+            }
+            ScrollView {
+                VStack(spacing: 10) {
+                    ForEach(q.options) { option in
+                        optionButton(option, question: q)
+                    }
                 }
             }
         }
@@ -149,10 +158,11 @@ struct LearnModeView: View {
 
         return Button {
             guard selectedOptionID == nil else { return }
-            selectedOptionID = option.id
+            withAnimation(.snappy(duration: 0.16)) {
+                selectedOptionID = option.id
+            }
             if let card = cards.first(where: { $0.id == question.cardID }) {
-                FSRSEngine.applyQuizOutcome(isCorrect: isCorrect, to: card)
-                try? modelContext.save()
+                pendingOutcomes.append((card: card, isCorrect: isCorrect))
             }
             if isCorrect {
                 YanHaptics.success()
@@ -193,7 +203,7 @@ struct LearnModeView: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(YanOptionChoiceButtonStyle())
     }
 
     private var resultView: some View {
@@ -208,10 +218,15 @@ struct LearnModeView: View {
                 .font(.title3)
                 .foregroundStyle(YanTheme.mutedInk)
 
+            Button("完成並返回") {
+                dismiss()
+            }
+            .buttonStyle(YanPrimaryButtonStyle())
+
             Button("重新測驗全部") {
                 startRound(with: cards)
             }
-            .buttonStyle(YanPrimaryButtonStyle())
+            .buttonStyle(YanSecondaryButtonStyle(fillsWidth: true))
 
             if !wrongCardIDs.isEmpty {
                 let missedCards = cards.filter { wrongCardIDs.contains($0.id) }
@@ -233,6 +248,7 @@ struct LearnModeView: View {
         selectedOptionID = nil
         correctCount = 0
         wrongCardIDs = []
+        pendingOutcomes = []
         isFinished = false
         sessionStart = Date()
     }
@@ -242,7 +258,20 @@ struct LearnModeView: View {
             currentIndex += 1
             selectedOptionID = nil
         } else {
-            let duration = max(1, Int(Date().timeIntervalSince(sessionStart)))
+            flushPendingOutcomes(recordSession: true)
+            isFinished = true
+        }
+    }
+
+    private func flushPendingOutcomes(recordSession: Bool) {
+        guard !pendingOutcomes.isEmpty || recordSession else { return }
+        let now = Date()
+        for entry in pendingOutcomes {
+            FSRSEngine.applyQuizOutcome(isCorrect: entry.isCorrect, to: entry.card, now: now)
+        }
+        pendingOutcomes.removeAll()
+        if recordSession && !questions.isEmpty {
+            let duration = max(1, Int(now.timeIntervalSince(sessionStart)))
             modelContext.insert(
                 StudySession(
                     setTitle: studySet.title,
@@ -252,9 +281,8 @@ struct LearnModeView: View {
                     durationSeconds: duration
                 )
             )
-            try? modelContext.save()
-            WidgetSnapshotStore.refreshSnapshot(context: modelContext)
-            isFinished = true
         }
+        try? modelContext.save()
+        WidgetSnapshotStore.refreshSnapshot(context: modelContext)
     }
 }

@@ -136,10 +136,14 @@ struct MatchGameView: View {
             Text(String(format: "本次耗時 %.1f 秒", elapsedSeconds))
                 .font(.title2.monospacedDigit())
                 .foregroundStyle(YanTheme.brandRose)
+            Button("完成並返回") {
+                dismiss()
+            }
+            .buttonStyle(YanPrimaryButtonStyle())
             Button("再挑戰一次") {
                 startGame()
             }
-            .buttonStyle(YanPrimaryButtonStyle())
+            .buttonStyle(YanSecondaryButtonStyle(fillsWidth: true))
         }
         .padding()
     }

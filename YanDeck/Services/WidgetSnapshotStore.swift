@@ -15,6 +15,10 @@ struct WidgetSnapshotPayload: Codable {
     let updatedAt: Date
 }
 
+extension Notification.Name {
+    static let yanDeckDataDidChange = Notification.Name("yanDeckDataDidChange")
+}
+
 enum WidgetSnapshotStore {
     static let snapshotFileName = "widget_snapshot.json"
 
@@ -24,13 +28,14 @@ enum WidgetSnapshotStore {
 
     @MainActor
     static func refreshSnapshot(context: ModelContext) {
+        NotificationCenter.default.post(name: .yanDeckDataDidChange, object: nil)
+
         let now = Date()
         let cards = (try? context.fetch(FetchDescriptor<Flashcard>())) ?? []
         let sessions = (try? context.fetch(FetchDescriptor<StudySession>())) ?? []
 
         let dueCount = cards.filter { $0.nextReviewAt <= now }.count
-        let streak = StreakCalculator.calculate(sessions: sessions.map(SessionSnapshot.init), now: now).currentStreakDays
-
+        let sessionSnapshots = sessions.map(SessionSnapshot.init)
         let prioritized = cards
             .filter { !$0.term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             .sorted { $0.nextReviewAt < $1.nextReviewAt }
@@ -42,17 +47,21 @@ enum WidgetSnapshotStore {
                     setTitle: card.studySet?.title ?? "YanDeck"
                 )
             }
+        let targetURL = snapshotURL()
+        let cardItems = Array(prioritized)
 
-        let payload = WidgetSnapshotPayload(
-            dueCount: dueCount,
-            streakDays: streak,
-            cards: Array(prioritized),
-            updatedAt: now
-        )
-
-        if let data = try? JSONEncoder().encode(payload) {
-            try? data.write(to: snapshotURL(), options: .atomic)
+        Task.detached(priority: .utility) {
+            let streak = StreakCalculator.calculate(sessions: sessionSnapshots, now: now).currentStreakDays
+            let payload = WidgetSnapshotPayload(
+                dueCount: dueCount,
+                streakDays: streak,
+                cards: cardItems,
+                updatedAt: now
+            )
+            if let data = try? JSONEncoder().encode(payload) {
+                try? data.write(to: targetURL, options: .atomic)
+            }
+            WidgetCenter.shared.reloadAllTimelines()
         }
-        WidgetCenter.shared.reloadAllTimelines()
     }
 }
