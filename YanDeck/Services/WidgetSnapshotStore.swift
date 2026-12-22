@@ -27,8 +27,10 @@ enum WidgetSnapshotStore {
     }
 
     @MainActor
-    static func refreshSnapshot(context: ModelContext) {
-        NotificationCenter.default.post(name: .yanDeckDataDidChange, object: nil)
+    static func refreshSnapshot(context: ModelContext, notifyUI: Bool = true) {
+        if notifyUI {
+            NotificationCenter.default.post(name: .yanDeckDataDidChange, object: nil)
+        }
 
         let now = Date()
         let cards = (try? context.fetch(FetchDescriptor<Flashcard>())) ?? []

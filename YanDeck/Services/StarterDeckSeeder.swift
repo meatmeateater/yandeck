@@ -6,7 +6,22 @@ enum StarterDeckSeeder {
     private static let seededKey = "yandeck.didSeedStarterDeck.v1"
     private static let upgradedVisualsKey = "yandeck.didUpgradeStarterVisuals.v2"
     private static let upgradedPaletteKey = "yandeck.didUpgradePalette.v3"
+    private static let fixedCellOcclusionsKey = "yandeck.didFixCellOcclusions.v4"
     private static let seededBuiltInTOEICKey = "yandeck.didSeedBuiltInTOEIC.v1"
+
+    static let alignedCellDiagramOcclusions: [OcclusionRect] = [
+        OcclusionRect(x: 0.355, y: 0.295, width: 0.290, height: 0.160, label: "細胞核"),
+        OcclusionRect(x: 0.130, y: 0.558, width: 0.315, height: 0.162, label: "粒線體"),
+        OcclusionRect(x: 0.555, y: 0.577, width: 0.315, height: 0.162, label: "高基氏體")
+    ]
+
+    static func runStartupTasksIfNeeded(context: ModelContext, userDefaults: UserDefaults = .standard) {
+        seedIfNeeded(context: context)
+        upgradeStarterVisualsIfNeeded(context: context)
+        upgradePaletteIfNeeded(context: context)
+        upgradeCellDiagramOcclusionsIfNeeded(context: context, userDefaults: userDefaults)
+        seedBuiltInTOEICDecksIfNeeded(context: context, userDefaults: userDefaults)
+    }
 
     static func seedIfNeeded(context: ModelContext) {
         let alreadySeeded = UserDefaults.standard.bool(forKey: seededKey)
@@ -35,11 +50,7 @@ enum StarterDeckSeeder {
         let photoFileName = try? MediaStore.shared.saveImage(renderPhotosynthesisCardImage())
         let ephemeralFileName = try? MediaStore.shared.saveImage(renderEphemeralCardImage())
 
-        let diagramOcclusions = [
-            OcclusionRect(x: 0.36, y: 0.25, width: 0.28, height: 0.14, label: "細胞核"),
-            OcclusionRect(x: 0.14, y: 0.58, width: 0.30, height: 0.12, label: "粒線體"),
-            OcclusionRect(x: 0.56, y: 0.60, width: 0.30, height: 0.12, label: "高基氏體")
-        ]
+        let diagramOcclusions = alignedCellDiagramOcclusions
 
         let sampleCards: [(String, String, String, String?, [OcclusionRect], Bool)] = [
             (
@@ -111,6 +122,25 @@ enum StarterDeckSeeder {
         UserDefaults.standard.set(true, forKey: seededKey)
         UserDefaults.standard.set(true, forKey: upgradedVisualsKey)
         UserDefaults.standard.set(true, forKey: upgradedPaletteKey)
+        UserDefaults.standard.set(true, forKey: fixedCellOcclusionsKey)
+    }
+
+    static func upgradeCellDiagramOcclusionsIfNeeded(
+        context: ModelContext,
+        userDefaults: UserDefaults = .standard
+    ) {
+        guard !userDefaults.bool(forKey: fixedCellOcclusionsKey) else { return }
+
+        let allCards = (try? context.fetch(FetchDescriptor<Flashcard>())) ?? []
+        var didModify = false
+        for card in allCards where card.term.trimmingCharacters(in: .whitespacesAndNewlines) == "Eukaryotic Cell Diagram" {
+            card.occlusions = alignedCellDiagramOcclusions
+            didModify = true
+        }
+        if didModify {
+            try? context.save()
+        }
+        userDefaults.set(true, forKey: fixedCellOcclusionsKey)
     }
 
     static func seedBuiltInTOEICDecksIfNeeded(
@@ -121,11 +151,17 @@ enum StarterDeckSeeder {
 
         let existingSets = (try? context.fetch(FetchDescriptor<StudySet>())) ?? []
         let existingTitles = Set(existingSets.map(\.title))
+        var insertedAny = false
 
         for deck in BuiltInTOEICVocabulary.allDecks where !existingTitles.contains(deck.title) {
-            _ = try? CuratedDeckCatalog.importPack(id: deck.id, into: context)
+            if (try? CuratedDeckCatalog.importPack(id: deck.id, into: context, saveAfterImport: false)) != nil {
+                insertedAny = true
+            }
         }
 
+        if insertedAny {
+            try? context.save()
+        }
         userDefaults.set(true, forKey: seededBuiltInTOEICKey)
     }
 

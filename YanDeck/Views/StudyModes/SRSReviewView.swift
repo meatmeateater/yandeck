@@ -247,10 +247,15 @@ struct SRSReviewView: View {
 
             if let imageFile, let img = MediaStore.shared.loadImage(fileName: imageFile) {
                 if !occlusions.isEmpty {
+                    let aspect = max(img.size.width, 1) / max(img.size.height, 1)
                     OccludedImageView(image: img, occlusions: occlusions, revealAll: revealOcclusions)
-                        .frame(height: 190)
-                        .frame(maxWidth: .infinity)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .aspectRatio(aspect, contentMode: .fit)
+                        .frame(maxHeight: 210)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(YanTheme.border, lineWidth: 1)
+                        )
                 } else {
                     Image(uiImage: img)
                         .resizable()

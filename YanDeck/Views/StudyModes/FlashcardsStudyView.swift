@@ -290,8 +290,10 @@ struct FlashcardsStudyView: View {
             if let imageFile, let uiImage = MediaStore.shared.loadImage(fileName: imageFile) {
                 Group {
                     if !occlusions.isEmpty {
+                        let aspect = max(uiImage.size.width, 1) / max(uiImage.size.height, 1)
                         OccludedImageView(image: uiImage, occlusions: occlusions, revealAll: revealOcclusions)
-                            .frame(height: hasText ? 205 : 270)
+                            .aspectRatio(aspect, contentMode: .fit)
+                            .frame(maxHeight: hasText ? 215 : 275)
                     } else {
                         Image(uiImage: uiImage)
                             .resizable()
@@ -299,7 +301,6 @@ struct FlashcardsStudyView: View {
                             .frame(maxHeight: hasText ? 210 : 285)
                     }
                 }
-                .frame(maxWidth: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 16, style: .continuous)

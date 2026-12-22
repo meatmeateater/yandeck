@@ -44,24 +44,31 @@ struct OccludedImageView: View {
 
                     let fillColor: Color = {
                         if showUnderlying {
-                            return isFocused ? YanTheme.champagneGold.opacity(0.14) : YanTheme.brandRose.opacity(0.10)
+                            return .clear
                         }
                         if isFocused {
-                            return YanTheme.champagneGold.opacity(0.95)
+                            return Color(hex: "#C5892B")
                         }
-                        return focusedOcclusionID == nil ? YanTheme.brandRose.opacity(0.92) : YanTheme.mauveAccent.opacity(0.90)
+                        return focusedOcclusionID == nil ? Color(hex: "#B8476E") : Color(hex: "#6D487D")
                     }()
 
                     let strokeColor: Color = {
-                        if isFocused { return YanTheme.brandRose }
-                        return focusedOcclusionID == nil ? YanTheme.brandRose : YanTheme.mauveAccent
+                        if showUnderlying {
+                            return isFocused ? YanTheme.berrySuccess : YanTheme.brandRose.opacity(0.55)
+                        }
+                        if isFocused {
+                            return YanTheme.brandRose
+                        }
+                        return focusedOcclusionID == nil ? Color.white.opacity(0.4) : Color.white.opacity(0.35)
                     }()
 
-                    RoundedRectangle(cornerRadius: 6)
+                    let strokeWidth: CGFloat = (isFocused || showUnderlying) ? 2.5 : 1.5
+
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .fill(fillColor)
                         .overlay {
-                            RoundedRectangle(cornerRadius: 6)
-                                .stroke(strokeColor, style: StrokeStyle(lineWidth: isFocused ? 2.5 : 1.5))
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .stroke(strokeColor, lineWidth: strokeWidth)
                         }
                         .overlay {
                             if !showUnderlying {
@@ -69,6 +76,7 @@ struct OccludedImageView: View {
                                     .font(.caption2.bold())
                                     .foregroundStyle(.white)
                                     .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
                                     .padding(.horizontal, 4)
                             }
                         }

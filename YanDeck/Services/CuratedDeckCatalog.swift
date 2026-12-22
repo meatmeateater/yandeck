@@ -48,7 +48,8 @@ enum CuratedDeckCatalog {
     static func importPack(
         id: String,
         into context: ModelContext,
-        mediaStore: MediaStore = .shared
+        mediaStore: MediaStore = .shared,
+        saveAfterImport: Bool = true
     ) throws -> StudySet {
         guard let info = allPacks.first(where: { $0.id == id }) else {
             throw DeckPackageError.invalidArchive
@@ -96,7 +97,9 @@ enum CuratedDeckCatalog {
             }
         }
 
-        try context.save()
+        if saveAfterImport {
+            try context.save()
+        }
         return studySet
     }
 
@@ -122,10 +125,10 @@ enum CuratedDeckCatalog {
     private static func insertMedicalCards(into studySet: StudySet, context: ModelContext, mediaStore: MediaStore) {
         let heartFile = try? mediaStore.saveImage(renderHeartChambersDiagram())
         let heartOcclusions = [
-            OcclusionRect(x: 0.14, y: 0.22, width: 0.30, height: 0.18, label: "右心房 RA"),
-            OcclusionRect(x: 0.56, y: 0.22, width: 0.30, height: 0.18, label: "左心房 LA"),
-            OcclusionRect(x: 0.14, y: 0.56, width: 0.30, height: 0.20, label: "右心室 RV"),
-            OcclusionRect(x: 0.56, y: 0.56, width: 0.30, height: 0.20, label: "左心室 LV")
+            OcclusionRect(x: 0.135, y: 0.212, width: 0.310, height: 0.192, label: "右心房 RA"),
+            OcclusionRect(x: 0.555, y: 0.212, width: 0.310, height: 0.192, label: "左心房 LA"),
+            OcclusionRect(x: 0.135, y: 0.554, width: 0.310, height: 0.212, label: "右心室 RV"),
+            OcclusionRect(x: 0.555, y: 0.554, width: 0.310, height: 0.212, label: "左心室 LV")
         ]
 
         let neuronFile = try? mediaStore.saveImage(renderNeuronDiagram())

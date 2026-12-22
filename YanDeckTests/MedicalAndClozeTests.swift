@@ -189,4 +189,37 @@ final class MedicalAndClozeTests: XCTestCase {
         XCTAssertNil(store.loadImage(fileName: file))
         XCTAssertNil(store.loadThumbnail(fileName: file))
     }
+
+    @MainActor
+    func testUpgradeCellDiagramOcclusionsRepairsLegacyRects() throws {
+        let schema = Schema([Folder.self, Tag.self, StudySet.self, Flashcard.self, StudySession.self])
+        let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
+        let container = try ModelContainer(for: schema, configurations: [config])
+        let context = container.mainContext
+
+        let legacy = [
+            OcclusionRect(x: 0.36, y: 0.25, width: 0.28, height: 0.14, label: "細胞核"),
+            OcclusionRect(x: 0.14, y: 0.58, width: 0.30, height: 0.12, label: "粒線體"),
+            OcclusionRect(x: 0.56, y: 0.60, width: 0.30, height: 0.12, label: "高基氏體")
+        ]
+        let card = Flashcard(
+            term: "Eukaryotic Cell Diagram",
+            definition: "真核細胞構造圖",
+            occlusions: legacy
+        )
+        context.insert(card)
+        try context.save()
+
+        let suiteName = "YanDeckOcclusionRepairTest-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        StarterDeckSeeder.upgradeCellDiagramOcclusionsIfNeeded(context: context, userDefaults: defaults)
+
+        let expected = StarterDeckSeeder.alignedCellDiagramOcclusions
+        XCTAssertEqual(card.occlusions.count, 3)
+        XCTAssertEqual(card.occlusions[0].y, expected[0].y, accuracy: 0.0001)
+        XCTAssertEqual(card.occlusions[1].height, expected[1].height, accuracy: 0.0001)
+        XCTAssertEqual(card.occlusions[2].width, expected[2].width, accuracy: 0.0001)
+    }
 }

@@ -5,6 +5,7 @@ struct LibraryHomeView: View {
     @Environment(\.modelContext) private var modelContext
 
     @Binding var selectedTab: Int
+    var dailySummary: DailyQueueResult? = nil
 
     @Query(sort: \StudySet.updatedAt, order: .reverse) private var studySets: [StudySet]
     @Query(sort: \Folder.createdAt) private var folders: [Folder]
@@ -21,8 +22,9 @@ struct LibraryHomeView: View {
     @State private var setPendingDeletion: StudySet?
     @State private var navigationPath: [StudySet] = []
 
-    init(selectedTab: Binding<Int> = .constant(0)) {
+    init(selectedTab: Binding<Int> = .constant(0), dailySummary: DailyQueueResult? = nil) {
         _selectedTab = selectedTab
+        self.dailySummary = dailySummary
     }
 
     private var filteredSets: [StudySet] {
@@ -44,13 +46,8 @@ struct LibraryHomeView: View {
         }
     }
 
-    private var dailyQueue: DailyQueueResult {
-        let all = studySets.flatMap(\.cards)
-        return FSRSEngine.buildDailyQueue(from: all)
-    }
-
     private var dueCount: Int {
-        dailyQueue.combinedQueue.count
+        dailySummary?.combinedQueue.count ?? 0
     }
 
     var body: some View {
@@ -74,9 +71,11 @@ struct LibraryHomeView: View {
                                     Text("今日智慧練習：\(dueCount) 張")
                                         .font(.headline)
                                         .foregroundStyle(YanTheme.ink)
-                                    Text("到期複習 \(dailyQueue.dueReviews.count) · 新詞 \(dailyQueue.newCardsForToday.count)（每日上限 \(dailyQueue.dailyNewLimit)）")
-                                        .font(.caption)
-                                        .foregroundStyle(YanTheme.mutedInk)
+                                    if let summary = dailySummary {
+                                        Text("到期複習 \(summary.dueReviews.count) · 新詞 \(summary.newCardsForToday.count)（每日上限 \(summary.dailyNewLimit)）")
+                                            .font(.caption)
+                                            .foregroundStyle(YanTheme.mutedInk)
+                                    }
                                 }
 
                                 Spacer()

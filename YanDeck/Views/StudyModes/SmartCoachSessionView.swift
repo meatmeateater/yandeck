@@ -94,9 +94,16 @@ struct SmartCoachSessionView: View {
                     Button {
                         showClassicFSRS = true
                     } label: {
-                        Label("自由FSRS", systemImage: "rectangle.portrait.on.rectangle.portrait")
-                            .font(.caption.weight(.semibold))
+                        HStack(spacing: 4) {
+                            Image(systemName: "rectangle.2.swap")
+                                .font(.caption.weight(.semibold))
+                            Text("純翻卡")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .foregroundStyle(YanTheme.brandRose)
+                        .padding(.horizontal, 6)
                     }
+                    .accessibilityLabel("切換為純翻卡 FSRS 模式")
                 }
             }
             .sheet(isPresented: $showClassicFSRS, onDismiss: {
@@ -225,17 +232,20 @@ struct SmartCoachSessionView: View {
                 .foregroundStyle(YanTheme.ink)
 
             if let file = card.frontImageFile, let img = MediaStore.shared.loadImage(fileName: file) {
+                let aspect = max(img.size.width, 1) / max(img.size.height, 1)
                 OccludedImageView(
                     image: img,
                     occlusions: card.occlusions,
                     revealAll: showAnswerReveal,
                     focusedOcclusionID: targetRect.id
                 )
-                .frame(maxHeight: 280)
-                .frame(maxWidth: .infinity)
-                .background(YanTheme.cardSurface)
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 18).stroke(YanTheme.border, lineWidth: 1))
+                .aspectRatio(aspect, contentMode: .fit)
+                .frame(maxHeight: 260)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(YanTheme.border, lineWidth: 1)
+                )
             }
 
             if showAnswerReveal {
