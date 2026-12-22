@@ -45,10 +45,10 @@ struct YanDeckWidgetEntry: TimelineEntry {
 
 struct YanDeckWidgetProvider: TimelineProvider {
     private static let fallbackCards: [(String, String, String)] = [
-        ("Ubiquitous", "無所不在的、普遍存在的", "YanDeck 每日單字"),
+        ("Ubiquitous", "無所不在的、普遍存在的", "研卡 · 每日單字"),
         ("Mitochondria", "粒線體（細胞的能量工廠）", "生物細胞與高頻單字"),
-        ("Resilient", "有韌性的、能迅速復原的", "YanDeck 每日單字"),
-        ("Ephemeral", "短暫的、轉瞬即逝的", "YanDeck 每日單字")
+        ("Resilient", "有韌性的、能迅速復原的", "研卡 · 每日單字"),
+        ("Ephemeral", "短暫的、轉瞬即逝的", "研卡 · 每日單字")
     ]
 
     func placeholder(in context: Context) -> YanDeckWidgetEntry {
@@ -56,7 +56,7 @@ struct YanDeckWidgetProvider: TimelineProvider {
             date: Date(),
             term: "Ubiquitous",
             definition: "無所不在的、普遍存在的",
-            setTitle: "YanDeck 每日單字",
+            setTitle: "研卡 · 每日單字",
             dueCount: 6,
             streakDays: 3
         )
@@ -98,7 +98,7 @@ struct YanDeckWidgetEntryView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Label("YanDeck", systemImage: "rectangle.stack.fill")
+                Label("研卡 YanDeck", systemImage: "rectangle.stack.fill")
                     .font(.caption2.bold())
                     .foregroundStyle(WidgetTheme.rose)
                 Spacer()
@@ -144,7 +144,7 @@ struct YanDeckDailyCardWidget: Widget {
         StaticConfiguration(kind: kind, provider: YanDeckWidgetProvider()) { entry in
             YanDeckWidgetEntryView(entry: entry)
         }
-        .configurationDisplayName("YanDeck 每日單字卡")
+        .configurationDisplayName("研卡 · 每日單字卡")
         .description("在 iPhone 主畫面快速複習今日單字卡，點擊直接進入複習。")
         .supportedFamilies([.systemSmall, .systemMedium])
     }

@@ -6,7 +6,7 @@
 	<array>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>YanDeck 牌組封裝檔</string>
+			<string>研卡 YanDeck 牌組封裝檔</string>
 			<key>LSHandlerRank</key>
 			<string>Owner</string>
 			<key>LSItemContentTypes</key>
@@ -37,7 +37,7 @@
 				<string>public.content</string>
 			</array>
 			<key>UTTypeDescription</key>
-			<string>YanDeck 牌組封裝檔</string>
+			<string>研卡 YanDeck 牌組封裝檔</string>
 			<key>UTTypeIdentifier</key>
 			<string>com.yandeck.package</string>
 			<key>UTTypeTagSpecification</key>

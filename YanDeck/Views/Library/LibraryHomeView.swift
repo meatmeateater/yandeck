@@ -134,7 +134,7 @@ struct LibraryHomeView: View {
                 .listRowBackground(YanTheme.cardSurface)
             }
             .yanPageBackground()
-            .navigationTitle("YanDeck")
+            .navigationTitle("研卡 YanDeck")
             .navigationDestination(for: UUID.self) { setID in
                 if let target = resolveStudySet(id: setID) {
                     StudySetDetailView(studySet: target)
